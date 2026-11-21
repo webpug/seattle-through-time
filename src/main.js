@@ -14,6 +14,7 @@ import { createScene, buildLost, hipRoof, kx, KY } from './scene.js';
 import { buildStatic } from './landmarks.js';
 import { createBackdrop, STAGE } from './backdrop.js';
 import * as regrade from './regrade.js';
+import * as fire from './fire.js';
 
 const Y0 = 1851, Y1 = 2026.99;
 const $ = (id) => document.getElementById(id);
@@ -337,7 +338,7 @@ function updateTiles() {
 }
 
 // ---------- static data ----------
-let roadsMajor = null, rail = null, dots = null, transit = null, parkLabels = [], seattleRings = null, scene = null, lost = null, statics = null, backdrop = null;
+let roadsMajor = null, rail = null, dots = null, transit = null, parkLabels = [], seattleRings = null, scene = null, lost = null, blaze = null, statics = null, backdrop = null;
 const ROAD_STYLE = [ // class: colour, width m, min px
   { color: [122, 116, 108], w: 16, min: 1.4 }, { color: [150, 142, 130], w: 12, min: 1.1 }, { color: [244, 238, 222], w: 10, min: 0.8 },
   { color: [244, 238, 222], w: 8, min: 0.5 }, { color: [242, 236, 220], w: 7, min: 0.3 }, { color: [240, 233, 216], w: 6, min: 0 }];
@@ -428,6 +429,9 @@ function labelLayers(zoom, year) {
     new TextLayer({ ...common, id: 'labels', data: vis, getSize: (d) => SIZE[d.tier], getColor: (d) => COLOR[d.tier],
       getText: (d) => (d.tier === 3 ? d.name.toUpperCase() : d.name), updateTriggers: { getText: 1, getPosition: Math.round(year * 8) } }),
   ];
+  const named = zoom >= 13.6 ? fire.labels(year) : [];
+  if (named.length) out.push(new TextLayer({ ...common, id: 'labels-fire', data: named, getSize: 16, getColor: (d) => d.color, getPosition: (d) => [d.lon, d.lat, 22],
+    updateTriggers: { getText: named.map((d) => d.name.length).join(), getColor: named.map((d) => d.color[1]).join() } }));
   if (zoom >= 12.8) {
     const minHa = zoom >= 14.6 ? 2 : zoom >= 13.6 ? 12 : 40;
     out.push(new TextLayer({ ...common, id: 'labels-parks', data: parkLabels.filter((p) => p.ha >= minHa && p.start <= year), getSize: 15, getColor: [216, 244, 200, 255] }));
@@ -437,10 +441,23 @@ function labelLayers(zoom, year) {
   }
   return out;
 }
+// the sky goes dark with the night of the fire
+const SKY = { 'sky-color': ['#7fb0dc', '#070b1f'], 'horizon-color': ['#eef2f6', '#3a2a30'], 'fog-color': ['#eef2f6', '#2a2230'] };
+let skyAt = 0;
+function setSky(dark) {
+  const q = Math.round(dark * 40) / 40;
+  if (q === skyAt) return;
+  skyAt = q;
+  const mix = ([a, b]) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - q) + parseInt(b.slice(i, i + 2), 16) * q).toString(16).padStart(2, '0')).join('');
+  map.setSky({ 'sky-color': mix(SKY['sky-color']), 'horizon-color': mix(SKY['horizon-color']), 'fog-color': mix(SKY['fog-color']), 'sky-horizon-blend': 0.7, 'horizon-fog-blend': 0.8, 'fog-ground-blend': 0.75, 'atmosphere-blend': 0 });
+  $('map').style.setProperty('--night', q);
+}
 function render() {
   const year = state.year, zoom = map.getZoom(), now = performance.now() / 1000;
   const range = [0, year], soft = [0, year - 0.8];
-  const layers = backdrop ? [backdrop.mountains] : [];
+  const dark = fire.night(year), dim = (l) => (dark > 0.01 ? l.clone({ opacity: 1 - 0.72 * dark }) : l);
+  setSky(dark);
+  const layers = backdrop ? [dim(backdrop.mountains)] : [];
   const road = (id, d, st, extra = {}) => new PathLayer({ id, data: d.data, coordinateSystem: OFFS, coordinateOrigin: d.origin, positionFormat: 'XY', _pathType: 'open',
     getColor: st.color, getWidth: st.w, widthUnits: 'meters', widthMinPixels: st.min, capRounded: false, jointRounded: false,
     extensions: [filterExt], filterRange: range, filterSoftRange: soft, parameters: { depthCompare: 'always' }, ...extra });
@@ -461,10 +478,13 @@ function render() {
       widthMinPixels: 1.5, capRounded: true, jointRounded: true, parameters: { depthCompare: 'always' } }));
   }
   // cloud goes over the roads that run off the map, and under everything that stands up
-  if (backdrop) layers.push(...backdrop.sheets);
+  if (backdrop) layers.push(...backdrop.sheets.map(dim));
   // Denny Hill, while it lasts: over the flat streets, under everything that stands on it
   const hill = regrade.layers(year, now, zoom, MAT, groundColour);
   layers.push(...hill.ground);
+  // the Great Fire: ash under the buildings, everything else over them
+  const burn = blaze ? blaze.layers(year, now, zoom) : { ground: [], fx: [] };
+  layers.push(...burn.ground);
   if (zoom >= 12.4) for (const k of bTiles.wanted) {
     const t = bTiles.cache.get(k);
     if (t) layers.push(new SolidPolygonLayer({ id: `b-${k}`, data: t.data, coordinateSystem: OFFS, coordinateOrigin: t.origin, positionFormat: 'XY', extruded: true, _normalize: false, _windingOrder: 'CW',
@@ -479,11 +499,19 @@ function render() {
     layers.push(new SolidPolygonLayer({ id: 'lost-roofs', data: lost.roofs, coordinateSystem: OFFS, coordinateOrigin: lost.origin, positionFormat: 'XYZ', extruded: false, _normalize: false,
       material: false, extensions: [filterExt2], filterRange: r2, filterSoftRange: s2 }));
   }
+  if (lost && zoom >= 11.6 && year < fire.F1 + 0.01) {
+    // the burnt district's lots stand until the hour the fire reaches them
+    const hr = Math.max(-99, Math.min(99, fire.hourOf(year))), r2 = [[0, year], [hr, 1e5]], s2 = [[0, year - 0.5], [hr + 0.3, 1e5]];
+    layers.push(new SolidPolygonLayer({ id: 'lost-fire', data: lost.fire.walls, coordinateSystem: OFFS, coordinateOrigin: lost.origin, positionFormat: 'XYZ', extruded: true, _normalize: false, _windingOrder: 'CCW',
+      material: MAT, extensions: [filterExt2], filterRange: r2, filterSoftRange: s2 }));
+    layers.push(new SolidPolygonLayer({ id: 'lost-fire-roofs', data: lost.fire.roofs, coordinateSystem: OFFS, coordinateOrigin: lost.origin, positionFormat: 'XYZ', extruded: false, _normalize: false,
+      material: false, extensions: [filterExt2], filterRange: r2, filterSoftRange: s2 }));
+  }
   if (scene) {
     const tSec = performance.now() / 1000, sc = scene.build(year, tSec, zoom, map.getBounds());
-    // fires: the 1889 fire front and the burning of Hooverville follow the buildings as they go
+    // the burning of Hooverville follows the shacks as they go
     const flames = [];
-    if (lost && ((year > 1889.4 && year < 1889.95) || (year > 1941.25 && year < 1941.5))) for (const b of lost.burning) {
+    if (lost && year > 1941.25 && year < 1941.5) for (const b of lost.burning) {
       const dt = b.e - year; if (dt < -0.03 || dt > 0.06) continue;
       for (let j = 0; j < 3; j++) { const f = 0.5 + 0.5 * Math.sin(tSec * (6 + ((b.k + j) % 5)) + b.k + j * 2); flames.push({ p: [b.lon + (((b.k * 7 + j * 3) % 9) - 4) * 2e-5, b.lat + (((b.k * 5 + j * 4) % 9) - 4) * 1.4e-5, 4 + j * 5 + f * 5], r: 5 + f * 6 - j, c: [255, 120 + f * 110 - j * 20, 24, 215] }); }
       sc.smoke.push({ p: [b.lon, b.lat, 26 + ((tSec * 14 + b.k) % 60)], r: 12 + ((tSec * 4 + b.k) % 14), a: 110, dark: true });
@@ -498,23 +526,18 @@ function render() {
       getFillColor: (d) => (d.dark ? [70, 62, 58, d.a] : [236, 232, 226, d.a]), parameters: { depthWriteEnabled: false } }));
     if (flames.length) layers.push(new ScatterplotLayer({ id: 'flames', data: flames, getPosition: (d) => d.p, getRadius: (d) => d.r, getFillColor: (d) => d.c, billboard: true, parameters: { depthWriteEnabled: false } }));
   }
-  layers.push(...hill.fx);
+  layers.push(...hill.fx, ...burn.fx);
   if (transit && zoom >= 10.8) {
     layers.push(new ScatterplotLayer({ id: 'stations', data: transit.stations.filter((s) => s.start <= year && zoom >= 12), getPosition: (d) => [d.lon, d.lat], getRadius: 13, radiusMinPixels: 2.2, radiusMaxPixels: 7,
       getFillColor: [255, 255, 255], stroked: true, getLineColor: [40, 40, 40], lineWidthMinPixels: 1.2, parameters: { depthCompare: 'always' } }));
     layers.push(new ScatterplotLayer({ id: 'trains', data: trainPositions(performance.now() / 1000), getPosition: (d) => d.p, getRadius: 15, radiusMinPixels: 2.6, radiusMaxPixels: 8,
       getFillColor: [255, 252, 240], stroked: true, getLineColor: (d) => hex(d.color), lineWidthMinPixels: 1.6, parameters: { depthCompare: 'always' } }));
   }
-  if (effect?.kind === 'fire') {
-    const t = performance.now() / 1000, pts = [];
-    for (let i = 0; i < 46; i++) { const a = i * 2.399, r = 30 + ((i * 53) % 190); pts.push({ p: [effect.lon + (Math.cos(a) * r) / 75000, effect.lat + (Math.sin(a) * r) / 111000], s: 0.5 + 0.5 * Math.sin(t * (5 + (i % 7)) + i) }); }
-    layers.push(new ScatterplotLayer({ id: 'fire', data: pts, getPosition: (d) => d.p, getRadius: (d) => 22 + d.s * 30, getFillColor: (d) => [255, 110 + d.s * 110, 20, 150 + d.s * 80], updateTriggers: { getRadius: t, getFillColor: t }, parameters: { depthCompare: 'always' } }));
-  }
   if (backdrop) {
     // where the camera stands: behind the centre, 1.5 screen-heights away along the view line
     const c = map.getCenter(), br = (map.getBearing() * Math.PI) / 180, k = Math.cos((c.lat * Math.PI) / 180);
     const back = 1.5 * map.getContainer().clientHeight * ((40075016.7 * k) / (512 * 2 ** zoom)) * Math.sin((map.getPitch() * Math.PI) / 180);
-    layers.push(backdrop.puffs(performance.now() / 1000, [c.lng - (Math.sin(br) * back) / (111320 * k), c.lat - (Math.cos(br) * back) / 110950], [c.lng, c.lat]));
+    layers.push(dim(backdrop.puffs(performance.now() / 1000, [c.lng - (Math.sin(br) * back) / (111320 * k), c.lat - (Math.cos(br) * back) / 110950], [c.lng, c.lat])));
   }
   if (marker) layers.push(new ScatterplotLayer({ id: 'marker', data: [marker], getPosition: (d) => [d.lon, d.lat], getRadius: 9, radiusUnits: 'pixels', getFillColor: [181, 72, 47, 60], stroked: true, getLineColor: [181, 72, 47], lineWidthMinPixels: 2, parameters: { depthCompare: 'always' } }));
   layers.push(...labelLayers(zoom, year));
@@ -522,12 +545,15 @@ function render() {
 }
 
 // ---------- year ----------
-const slider = $('slider'), yearLabel = $('year-label');
+const slider = $('slider'), yearLabel = $('year-label'), clock = $('clock'), clockWhen = $('clock-when'), clockWhat = $('clock-what');
 function setYear(y, fromSlider) {
   state.year = Math.max(Y0, Math.min(Y1, y));
   if (!fromSlider) slider.value = state.year;
   slider.style.setProperty('--p', `${((state.year - Y0) / (Y1 - Y0)) * 100}%`);
   yearLabel.textContent = Math.floor(state.year);
+  const hud = fire.hud(state.year);
+  clock.hidden = !hud;
+  if (hud) { if (clockWhen.textContent !== hud[0]) clockWhen.textContent = hud[0]; if (clockWhat.textContent !== hud[1]) clockWhat.textContent = hud[1]; }
   drawGrowth();
   drawShore();
   if (map.getLayer('parks')) {
@@ -546,8 +572,9 @@ $('play').addEventListener('click', () => { if (story.active) story.exit(); setP
 $('speed').addEventListener('change', (e) => (state.speed = Number(e.target.value)));
 function frame(t) {
   if (state.playing) {
-    const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
-    setYear(state.year + dt * state.speed);
+    // a slow machine drops frames, not time, while the fire burns: its clock is the point
+    const raw = (t - lastT) / 1000, dt = Math.min(state.year >= fire.F0 && state.year < fire.F1 ? 0.6 : 0.1, raw); lastT = t;
+    setYear(fire.advance(state.year, dt, state.speed));
     if (state.year >= Y1) setPlaying(false);
   } else if (story.tick(t)) { /* story drives the year */ } else if (scene) render();
   requestAnimationFrame(frame);
@@ -572,7 +599,7 @@ function buildTicks() {
   for (const ev of EVENTS) {
     const i = document.createElement('i');
     i.style.left = `${((ev.year - Y0) / (Y1 - Y0)) * 100}%`; i.title = `${Math.floor(ev.year)} · ${ev.title}`;
-    i.addEventListener('click', () => { story.interrupt(); setPlaying(false); setYear(ev.year + 0.02); showInfo(ev);
+    i.addEventListener('click', () => { story.interrupt(); setPlaying(false); setYear(ev.story?.fire ? fire.F0 : ev.year + 0.02); showInfo(ev); if (ev.story?.fire) setPlaying(true);
       if (map.getBounds().contains([ev.lon, ev.lat]) === false || map.getZoom() < 11) map.flyTo({ center: [ev.lon, ev.lat], zoom: Math.max(map.getZoom(), ev.story?.zoom ?? 12.5), duration: 2200 }); });
     el.appendChild(i);
   }
@@ -593,7 +620,7 @@ const story = (() => {
   function dwell() {
     const s = STORY[idx];
     phase = 'dwell'; t0 = performance.now(); dur = Math.max(9000, s.text.length * 62); bearing0 = s.story.bearing;
-    if (s.story.effect === 'fire') effect = { kind: 'fire', lon: s.lon, lat: s.lat };
+    if (s.story.fire) { dur = fire.STORY_SECONDS * 1000; map.easeTo({ center: s.story.to, bearing: bearing0 + 34, duration: dur * 0.9, easing: (x) => x, essential: true }); return; }
     if (s.story.effect === 'shake') { $('map').classList.remove('shake'); void $('map').offsetWidth; $('map').classList.add('shake'); }
     map.easeTo({ bearing: bearing0 + 22, duration: dur, easing: (x) => x, essential: true });
   }
@@ -612,7 +639,9 @@ const story = (() => {
       if (phase === 'off') return false;
       if (paused) { render(); return true; }
       const s = STORY[idx], f = Math.min(1, (t - t0) / dur);
-      if (phase === 'fly') { setYear(yFrom + (s.year + 0.05 - yFrom) * ease(f)); if (f >= 1) dwell(); }
+      const at = s.story.fire ? fire.F0 : s.year + 0.05;
+      if (phase === 'fly') { setYear(yFrom + (at - yFrom) * ease(f)); if (f >= 1) dwell(); }
+      else if (s.story.fire) { setYear(fire.storyYear(f)); if (f >= 1) api.next(); }
       else { setYear(Math.min(Y1, s.year + 0.05 + f * 1.2)); if (f >= 1) api.next(); }
       return true;
     },
@@ -634,6 +663,7 @@ document.addEventListener('keydown', (e) => {
 // ---------- sources panel ----------
 $('sources').innerHTML = `<h3>About this map</h3>
 <p>Every building in King County, drawn in the year the county assessor says it was built.</p>
+<p><b>The Great Fire.</b> The fire of 6 June 1889 lasted about twelve and a half hours, so the timeline slows down for it: the afternoon and night play out over most of a minute, with a clock. The start, the explosions, the Occidental Hotel catching about 6:20, the jump across Yesler Way, the curfew, the end about 3 am and the outline of the burnt district are from the record; the hour the front reached each lot in between is interpolated, and the buildings themselves are the illustrative ones described below. Tents and the brick rebuilding follow.</p>
 <p><b>What is real and what is illustration.</b> Buildings that still stand are real footprints with recorded dates. The buildings that are gone — the wooden town before the 1889 fire, the early villages, Hooverville — are an <i>illustrative reconstruction</i>: plausible lots laid along today’s streets, appearing as the census population grew and disappearing when the fire, the regrades or the building that stands there now replaced them. They are not surveyed footprints. Roof shapes, colours, ships, trains and aircraft are period-typical models, not individual vessels, and they move far faster than life. A few landmarks (Yesler’s mill, the Territorial University, the Denny Hotel, the Kingdome, the Viaduct, the Space Needle, the stadiums, the Spheres, the container cranes) are placed by hand. The twenty tallest towers and the Smith Tower use their real footprints, heights and completion years with stylised massing.</p>
 <p><b>Buildings:</b> footprints and heights from <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps</a> (OpenStreetMap, Microsoft and others), joined to year-built records from the <a href="https://info.kingcounty.gov/assessor/DataDownload/default.aspx" target="_blank" rel="noopener">King County Department of Assessments</a> through county parcel polygons. The assessor records anything from 1900 or earlier as “1900”; those buildings are spread over 1888–1900 by distance from the old town centres, which is an estimate. About 4% of buildings have no record and take the year of their nearest dated neighbour.</p>
 <p><b>Streets</b> (OpenStreetMap via Overture) appear when the buildings along them do, which is also an estimate. Freeways use their opening years.</p>
@@ -656,7 +686,7 @@ async function boot() {
     step(loadGrowth()),
     step(fetchBin('roads-major.bin.gz').then((b) => (roadsMajor = decodeRoads(b)))),
     step(fetchBin('rail.bin.gz').then((b) => (rail = decodeRoads(b)))),
-    step(fetchJSON('scene.json').then((d) => { scene = createScene(d, regrade.height); lost = buildLost(d.lost, [-122.334, 47.6017], regrade.perch); statics = buildStatic(d); })),
+    step(fetchJSON('scene.json').then((d) => { scene = createScene(d, regrade.height); lost = buildLost(d.lost, [-122.334, 47.6017], regrade.perch, fire.fate); blaze = fire.create(lost.fireLots); statics = buildStatic(d); })),
     step(Promise.all([fetchBin('terrain.bin.gz'), fetchJSON('stage.json')]).then(([b, st]) => { backdrop = createBackdrop(b, st); map.getSource('outside').setData(backdrop.outsideFill); })),
     step(fetchJSON('transit.json').then((t) => { transit = t; buildTrainPaths(); })),
     step(fetchJSON('park-labels.json').then((p) => (parkLabels = p.map((x) => ({ ...x, start: PARK_YEARS[x.name] ?? 1935 }))))),

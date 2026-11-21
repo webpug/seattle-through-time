@@ -36,11 +36,11 @@ const LOST_WALLS = [
   [[128, 116, 100], [108, 98, 86], [142, 126, 104], [96, 92, 88]], // 4 shack
 ];
 const LOST_ROOF = [[98, 86, 72], [108, 98, 88], [90, 86, 80], [70, 64, 60], [92, 84, 76]];
-export function buildLost(L, origin, perch) {
+export function buildLost(L, origin, perch, fate) {
   const n = L.x.length, sx = 1 / kx(origin[1]), sy = 1 / KY, KX0 = kx(origin[1]);
-  const wp = [], we = [], wc = [], wf = [], ws = [0];
-  const rp = [], rc = [], rf = [], rs = [0];
-  const burning = [];
+  const mk = () => ({ wp: [], we: [], wc: [], wf: [], ws: [0], rp: [], rc: [], rf: [], rs: [0] });
+  // the lots the Great Fire took go in a set of their own, filtered by the hour of the fire rather than the year
+  const main = mk(), fire = mk(), burning = [], fireLots = [];
   for (let i = 0; i < n; i++) {
     const cx = (L.x[i] - origin[0]) * KX0, cy = (L.y[i] - origin[1]) * KY, a = (L.a[i] * Math.PI) / 180, t = L.t[i];
     const ux = Math.cos(a), uy = Math.sin(a), hw = L.w[i] / 2, hd = L.d[i] / 2, s = hash(i);
@@ -48,7 +48,15 @@ export function buildLost(L, origin, perch) {
     const roofed = t === 0 || t === 1;
     // on Denny Hill: stand on the hill, and go when the regrade gets there (or wait for it, if built afterwards)
     const P = perch ? perch(L.x[i], L.y[i], L.s[i]) : null, lift = P && !P[2] ? 1.2 : 0, base = lift ? P[0] - lift : 0;
-    const S0 = P && P[2] ? Math.max(L.s[i], P[2]) : L.s[i], E0 = lift ? Math.min(L.e[i], P[1]) : L.e[i];
+    const S0 = P && P[2] ? Math.max(L.s[i], P[2]) : L.s[i];
+    let E0 = lift ? Math.min(L.e[i], P[1]) : L.e[i], T = main;
+    if (fate && L.s[i] < 1889.42 && L.e[i] > 1889.43 && t !== 3 && t !== 4) {
+      const F = fate(L.x[i], L.y[i], i);
+      if (!F && L.e[i] > 1889.9) { /* nowhere near it */ } else if (F) { T = fire; E0 = F.gone; fireLots.push({ lon: L.x[i], lat: L.y[i], w: Math.max(L.w[i], L.d[i]), h: L.h[i], a: F.a, D: F.D, k: i }); }
+      // just outside the burnt district: it stood until the boom replaced it
+      else E0 = L.x[i + 1] === L.x[i] && L.t[i + 1] === 3 ? L.s[i + 1] : 1891 + (s % 40) / 10;
+    }
+    const { wp, we, wc, wf, ws, rp, rc, rf, rs } = T;
     const rh = roofed ? Math.min(hw * 0.7, 2.6) : 0, eave = L.h[i] - rh;
     const c = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd], [-hw, -hd]];
     for (const [ox, oy] of c) { wp.push((cx + ox * ux - oy * uy) * sx, (cy + ox * uy + oy * ux) * sy, base); we.push(eave + lift); wc.push(wall[0], wall[1], wall[2], 255); wf.push(S0, E0); }
@@ -63,12 +71,14 @@ export function buildLost(L, origin, perch) {
       for (const [ox, oy] of [[-hw, d0], [hw, d0], [hw, d1], [-hw, d1], [-hw, d0]]) { wp.push((cx + ox * ux - oy * uy) * sx, (cy + ox * uy + oy * ux) * sy, base); we.push(L.h[i] + hh + lift); wc.push(wall[0] * 0.92, wall[1] * 0.92, wall[2] * 0.92, 255); wf.push(S0, E0); }
       ws.push(wp.length / 3);
     }
-    if ((L.e[i] > 1889.43 && L.e[i] < 1889.9 && t !== 3) || (t === 4 && i % 6 === 0)) burning.push({ lon: L.x[i], lat: L.y[i], e: L.e[i], k: i });
+    // Hooverville, burned by the city in 1941
+    if (t === 4 && i % 6 === 0) burning.push({ lon: L.x[i], lat: L.y[i], e: L.e[i], k: i });
   }
   const bin = (p, size, c, f, st, e) => ({ length: st.length - 1, startIndices: new Uint32Array(st), attributes: {
     getPolygon: { value: new Float32Array(p), size }, getFillColor: { value: new Uint8Array(c), size: 4, normalized: true }, getFilterValue: { value: new Float32Array(f), size: 2 },
     ...(e ? { getElevation: { value: new Float32Array(e), size: 1 } } : {}) } });
-  return { origin: [origin[0], origin[1], 0], walls: bin(wp, 3, wc, wf, ws, we), roofs: bin(rp, 3, rc, rf, rs), burning };
+  const pack = (T) => ({ walls: bin(T.wp, 3, T.wc, T.wf, T.ws, T.we), roofs: bin(T.rp, 3, T.rc, T.rf, T.rs) });
+  return { origin: [origin[0], origin[1], 0], ...pack(main), fire: pack(fire), burning, fireLots };
 }
 
 // ---------- prism helpers for models ----------
@@ -281,8 +291,10 @@ const TRAFFIC = [['sr99', 1932.14, 5, 190], ['i90', 1940.5, 5, 260], ['sr520', 1
 
 // ---------- landmarks ----------
 function stack(out, o, levels, n, color) { for (const [z0, z1, r, c] of levels) poly(out, o, ngon(r, n), z0, z1 - z0, c || color); }
+// Yesler's mill and wharf burned about 7:20 on the evening of the Great Fire (see fire.js)
+const MILL_GONE = 1889 + (156 + 19.4 / 24) / 365;
 const LANDMARKS = [
-  { from: 1853.2, to: 1889.44, lon: -122.3353, lat: 47.6019, head: 268, draw(out, o, t, smoke) {
+  { from: 1853.2, to: MILL_GONE, lon: -122.3353, lat: 47.6019, head: 268, draw(out, o, t, smoke) {
     box(out, o, -7, -20, 7, 20, 0, 6, [124, 98, 70]); box(out, o, -7.6, -20.6, 7.6, 20.6, 6, 0.5, [86, 76, 66]); box(out, o, -3, -20, 3, 20, 6.5, 1.6, [92, 80, 68]);
     box(out, o, 8, -8, 16, 4, 0, 4.5, [112, 90, 66]); poly(out, o, ngon(1.1, 8, 12, -2), 0, 17, C.brick);
     box(out, o, -6, 20, 6, 135, 0, 1.6, [172, 152, 122]); box(out, o, -18, 96, 18, 135, 0, 1.6, [172, 152, 122]);
