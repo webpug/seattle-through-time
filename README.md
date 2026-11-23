@@ -69,3 +69,7 @@ Surviving buildings are real footprints with assessor dates. Everything else in 
 - **Hip roofs and colours** on small buildings are generated from each footprint's bounding box and era.
 - **Ships, trains, aircraft and traffic** are period-typical models on fixed routes, sped up and enlarged when zoomed out.
 - **Landmarks** (Yesler's mill, Territorial University, Denny Hotel, Kingdome, Viaduct, Space Needle, Great Wheel, runways) are hand-placed.
+
+## Suggestions
+
+The **Suggest** button lets a visitor pin a spot and ask for an addition or a correction. Requests are inserted into `seattle_requests` in the the-blacks-ai Supabase project (`supabase/requests.sql`): the public key can insert and nothing else, and at most 150 rows are accepted in any 24 hours. Read them in the Supabase table editor.

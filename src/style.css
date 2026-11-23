@@ -20,7 +20,22 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9dbfd0; col
 #controls button, #controls select, #sources-btn { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--ink); cursor: pointer; }
 #play { width: 42px; height: 42px; border-radius: 50%; font-size: 15px; flex: none; }
 #story { height: 34px; padding: 0 16px; border-radius: 17px; font-size: 17px; font-weight: 600; flex: none; }
-#story[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
+#story[aria-pressed='true'], #suggest[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
+#suggest { height: 34px; padding: 0 14px; border-radius: 17px; font-size: 17px; font-weight: 600; flex: none; }
+#request-hint { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--paper); border-radius: 18px; padding: 7px 18px; font-size: 18px; font-weight: 600; pointer-events: none; box-shadow: 0 4px 18px #0004; z-index: 3; }
+#request { position: fixed; right: 20px; top: 84px; width: min(420px, calc(100vw - 40px)); max-height: calc(100vh - 190px); overflow: auto; background: #f8f4eafa; border: 1px solid var(--rule); border-radius: 6px; padding: 16px 20px 12px; box-shadow: 0 6px 30px #0003; z-index: 3; }
+#request h2 { margin: 0 0 2px; font-size: 25px; font-weight: 600; line-height: 1.1; }
+#request .where { font-style: italic; color: #6b6257; font-size: 15px; margin-bottom: 8px; font-variant-numeric: lining-nums; }
+#request label { display: block; font-size: 15px; font-weight: 600; color: #4a433b; margin-bottom: 8px; }
+#request input, #request select, #request textarea { display: block; width: 100%; margin-top: 2px; font: inherit; font-size: 17px; font-weight: 500; color: var(--ink); background: #fffdf7; border: 1px solid #b8ae98; border-radius: 4px; padding: 5px 8px; font-variant-numeric: lining-nums; }
+#request textarea { resize: vertical; line-height: 1.25; }
+#request .row { display: flex; gap: 10px; } #request .row label { width: 92px; } #request .row .grow { flex: 1; width: auto; min-width: 0; }
+#request .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+#request .foot { display: flex; gap: 8px; align-items: center; margin-top: 4px; } #request .msg { flex: 1; font-size: 15px; font-style: italic; color: var(--accent); }
+#request button { font: inherit; font-size: 16px; font-weight: 600; color: var(--ink); background: var(--paper); border: 1px solid var(--ink); border-radius: 16px; padding: 3px 14px; cursor: pointer; }
+#request button[type=submit] { background: var(--ink); color: var(--paper); } #request button:disabled { opacity: 0.5; cursor: default; }
+#request .close { position: absolute; right: 8px; top: 4px; border: 0; background: none; font-size: 22px; color: #6b6257; padding: 2px 8px; }
+#request .fine { font-size: 13.5px; color: #6b6257; font-style: italic; margin: 8px 0 0; line-height: 1.25; } #request p { font-size: 18px; margin: 6px 0 10px; }
 #speed { height: 30px; border-radius: 6px; padding: 0 6px; font-size: 15px; font-weight: 600; flex: none; }
 #slider-wrap { position: relative; flex: 1; height: 42px; display: flex; align-items: center; }
 #event-ticks { position: absolute; left: 8px; right: 8px; top: 2px; height: 12px; }
@@ -47,4 +62,4 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9dbfd0; col
 #sources { position: fixed; right: 20px; bottom: 90px; width: min(460px, calc(100vw - 40px)); max-height: 60vh; overflow: auto; background: #f8f4eaf7; border: 1px solid var(--rule); border-radius: 6px; padding: 14px 18px; font-size: 16px; line-height: 1.3; box-shadow: 0 6px 30px #0002; }
 #sources h3 { margin: 0 0 6px; font-size: 20px; } #sources p { margin: 0 0 8px; } #sources a { color: var(--accent); }
 .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left { display: none; }
-@media (max-width: 640px) { #population-value { font-size: 24px; } #year-label { left: 16px; bottom: 70px; } #info { left: 10px; top: 70px; width: calc(100vw - 20px); max-height: 40vh; } #info p { font-size: 16.5px; } #controls { gap: 8px; padding: 22px 10px 12px; } #speed { display: none; } }
+@media (max-width: 640px) { #population-value { font-size: 24px; } #year-label { left: 16px; bottom: 70px; } #info { left: 10px; top: 70px; width: calc(100vw - 20px); max-height: 40vh; } #info p { font-size: 16.5px; } #controls { gap: 8px; padding: 22px 10px 12px; } #speed { display: none; } #suggest { padding: 0 10px; font-size: 15px; } #request { right: 10px; top: 60px; width: calc(100vw - 20px); max-height: calc(100vh - 150px); } #request .row { flex-wrap: wrap; } }

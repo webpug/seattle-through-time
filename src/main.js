@@ -15,6 +15,7 @@ import { buildStatic } from './landmarks.js';
 import { createBackdrop, STAGE } from './backdrop.js';
 import * as regrade from './regrade.js';
 import * as fire from './fire.js';
+import { createRequests } from './requests.js';
 
 const Y0 = 1851, Y1 = 2026.99;
 const $ = (id) => document.getElementById(id);
@@ -414,6 +415,7 @@ function trainPositions(tSec) {
 const hex = (h, a = 255) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), a];
 
 // ---------- layers ----------
+let requests = null;
 let effect = null; // {kind:'fire', lon, lat, t0}
 let marker = null;
 const OFFS = COORDINATE_SYSTEM.LNGLAT_OFFSETS;
@@ -540,6 +542,7 @@ function render() {
     layers.push(dim(backdrop.puffs(performance.now() / 1000, [c.lng - (Math.sin(br) * back) / (111320 * k), c.lat - (Math.cos(br) * back) / 110950], [c.lng, c.lat])));
   }
   if (marker) layers.push(new ScatterplotLayer({ id: 'marker', data: [marker], getPosition: (d) => [d.lon, d.lat], getRadius: 9, radiusUnits: 'pixels', getFillColor: [181, 72, 47, 60], stroked: true, getLineColor: [181, 72, 47], lineWidthMinPixels: 2, parameters: { depthCompare: 'always' } }));
+  if (requests?.pin) layers.push(new ScatterplotLayer({ id: 'request-pin', data: [requests.pin], getPosition: (d) => [d.lon, d.lat], getRadius: 8, radiusUnits: 'pixels', getFillColor: [43, 39, 35, 235], stroked: true, getLineColor: [255, 250, 236], lineWidthMinPixels: 3, parameters: { depthCompare: 'always' } }));
   layers.push(...labelLayers(zoom, year));
   overlay.setProps({ layers });
 }
@@ -650,9 +653,9 @@ const story = (() => {
 })();
 $('story').addEventListener('click', () => (story.active ? story.exit() : story.start()));
 document.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'SELECT') return;
+  if (e.target.tagName === 'SELECT' || (e.target.closest?.('#request') && e.key !== 'Escape')) return;
   if (e.code === 'Space') { e.preventDefault(); if (story.active) story.pause(); else setPlaying(!state.playing); }
-  else if (e.key === 'Escape') { if (story.active) story.exit(); else hideInfo(); }
+  else if (e.key === 'Escape') { if (requests?.active) requests.close(); else if (story.active) story.exit(); else hideInfo(); }
   else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
     if (story.active) { e.key === 'ArrowRight' ? story.next() : story.prev(); return; }
     if (document.activeElement === slider) return;
@@ -708,6 +711,7 @@ async function boot() {
   loading.classList.add('done');
   requestAnimationFrame(frame);
   fetchBin('dots.bin.gz').then((b) => { dots = decodeDots(b); render(); }).catch((e) => console.warn('dots', e));
+  requests = createRequests({ map, getYear: () => state.year, onChange: () => render(), pause: () => { story.interrupt(); setPlaying(false); } });
   window.__ready = true;
   window.__app = { map, state, setYear, story };
   const q = new URLSearchParams(location.search);
