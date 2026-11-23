@@ -31,6 +31,7 @@ export function createRequests({ map, getYear, onChange, pause }) {
     panel.querySelector('.where').textContent = `${Math.abs(pin.lat).toFixed(4)}° N, ${Math.abs(pin.lon).toFixed(4)}° W`;
     const f = panel.querySelector('form'), msg = panel.querySelector('.msg');
     f.year.value = Math.floor(getYear());
+    f.oninput = () => (msg.textContent = '');
     panel.querySelector('.close').onclick = () => set('off');
     panel.querySelector('[data-a="move"]').onclick = () => set('pick');
     f.onsubmit = async (e) => {
