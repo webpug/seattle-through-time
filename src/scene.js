@@ -2,6 +2,8 @@
 // and an illustrative reconstruction of buildings that no longer stand.
 // Everything is drawn from extruded prisms so it shares the buildings' lighting.
 
+import { bainbridge } from './bainbridge.js';
+
 export const KY = 110950;
 export const kx = (lat) => 111320 * Math.cos((lat * Math.PI) / 180);
 const SUN = (() => { const v = [1.2, 2.2, 2.6], l = Math.hypot(...v); return v.map((x) => x / l); })();
@@ -102,17 +104,17 @@ const C = { black: [38, 36, 36], white: [246, 244, 236], cream: [236, 226, 198],
 const CONTAINERS = [[176, 58, 46], [40, 92, 150], [226, 226, 220], [44, 128, 96], [224, 150, 44], [110, 60, 44], [70, 150, 180]];
 
 // ---------- models. Each returns smoke emitters as [x, y, z, strength] in local metres ----------
-const MODELS = {
+export const MODELS = {
   canoe(out, o) {
     poly(out, o, hull(11, 1.5, 0.42, 0.4), 0, 0.7, [84, 56, 40]);
     for (const y of [-2.5, 0, 2.5]) box(out, o, -0.3, y - 0.3, 0.3, y + 0.3, 0.7, 0.9, [60, 44, 36]);
   },
-  schooner(out, o) {
-    const H = hull(31, 7.4, 0.36, 0.1);
+  schooner(out, o, v) {
+    const H = hull(31, 7.4, 0.36, 0.1), bare = v === 'bare';
     poly(out, o, H, 0, 3, [52, 46, 42]); poly(out, o, inset(H, 0.88, 0.95), 3, 0.25, C.deck);
     box(out, o, -1.6, -11, 1.6, -6, 3.2, 2, C.cream);
-    for (const y of [5.5, -5]) { box(out, o, -0.3, y - 0.3, 0.3, y + 0.3, 3, 25, C.wood); box(out, o, -0.18, y - 9.5, 0.18, y - 0.5, 6.5, 15, C.sail); }
-    poly(out, o, [[-0.15, 7], [0.15, 7], [0.15, 19.5], [-0.15, 19.5]], 5, 9, C.sail);
+    for (const y of [5.5, -5]) { box(out, o, -0.3, y - 0.3, 0.3, y + 0.3, 3, 25, C.wood); if (bare) box(out, o, -0.4, y - 9.5, 0.4, y - 0.5, 6.5, 0.9, C.sail); else box(out, o, -0.18, y - 9.5, 0.18, y - 0.5, 6.5, 15, C.sail); }
+    if (!bare) poly(out, o, [[-0.15, 7], [0.15, 7], [0.15, 19.5], [-0.15, 19.5]], 5, 9, C.sail);
     box(out, o, -0.2, 15, 0.2, 21, 3, 0.4, C.wood);
   },
   bark(out, o, v) {
@@ -265,15 +267,18 @@ const FLEET = [
   ['canoe', 0, 'canoe_bay', 1851, 1886, 3, 30, 'boat'], ['canoe', 0, 'canoe_shilshole', 1851, 1882, 2, 30, 'boat'], ['canoe', 0, 'canoe_lake', 1851, 1890, 2, 30, 'boat'],
   ['schooner', 0, 'alki', 1851.86, 1858, 1, 45, 'ship'], ['schooner', 0, 'sound_north', 1852.3, 1908, 2, 60, 'ship'], ['schooner', 0, 'sound_south', 1853.2, 1900, 2, 60, 'ship'],
   ['bark', 0, 'sound_north', 1858, 1916, 2, 65, 'ship'], ['bark', 0, 'duwamish', 1872, 1912, 1, 55, 'ship'],
-  ['steamer', 'wheel', 'alki', 1869, 1921, 1, 70, 'ship'], ['steamer', 0, 'bainbridge', 1880, 1938, 2, 90, 'ship'], ['steamer', 0, 'sound_south', 1874, 1931, 2, 105, 'ship'],
+  ['steamer', 'wheel', 'alki', 1869, 1921, 1, 70, 'ship'], ['steamer', 0, 'bainbridge', 1880, 1937.5, 2, 90, 'ship'], ['steamer', 0, 'sound_south', 1874, 1931, 2, 105, 'ship'],
   ['steamer', 0, 'sound_north', 1882, 1936, 1, 100, 'ship'], ['steamer', 'wheel', 'lakewa_bellevue', 1886, 1941, 1, 60, 'ship'], ['steamer', 0, 'lakewa_kirkland', 1890, 1950.7, 1, 65, 'ship'],
   ['steamer', 0, 'vashon', 1892, 1951.4, 1, 60, 'ship'],
   ['kalakala', 0, 'bremerton', 1935.5, 1967.8, 1, 110, 'ship'],
-  ['ferry', 0, 'bainbridge', 1951.4, 9999, 2, 110, 'ship'], ['ferry', 0, 'bremerton', 1951.4, 9999, 1, 110, 'ship'], ['ferry', 0, 'vashon', 1951.4, 9999, 1, 80, 'ship'],
+  ['ferry', 0, 'bainbridge', 1937.5, 9999, 2, 110, 'ship'], ['ferry', 0, 'bremerton', 1951.4, 9999, 1, 110, 'ship'], ['ferry', 0, 'vashon', 1951.4, 9999, 1, 80, 'ship'],
   ['freighter', 0, 'duwamish', 1901, 1974, 2, 70, 'ship'], ['freighter', 0, 'sound_north', 1908, 1978, 1, 85, 'ship'], ['freighter', 0, 'sound_south', 1915, 1972, 1, 85, 'ship'],
   ['tug', 0, 'sound_south', 1899, 1985, 1, 40, 'ship'],
   ['container', 0, 'duwamish', 1964.5, 9999, 2, 75, 'ship'], ['container', 0, 'sound_south', 1972, 9999, 1, 95, 'ship'],
   ['cruise', 0, 'cruise', 1999.5, 9999, 1, 80, 'ship'],
+  // Bainbridge Island: lumber ships for Port Blakely and Port Madison, log tows, and the steamers that were the only way off the island
+  ['schooner', 0, 'blakely', 1864.4, 1922.5, 1, 55, 'ship'], ['bark', 0, 'blakely', 1868, 1916, 2, 60, 'ship'], ['tug', 0, 'blakely', 1888, 1922.5, 1, 38, 'ship'],
+  ['steamer', 0, 'blakely_seattle', 1883, 1937.5, 1, 90, 'ship'], ['schooner', 0, 'madison', 1855, 1892.5, 1, 55, 'ship'], ['steamer', 0, 'madison', 1876, 1928, 1, 85, 'ship'],
   ['train', 'steam', 'rail_south', 1884.45, 1954, 5, 150, 'rail', ['steamloco', 'tender', 'coalcar', 'coalcar', 'boxcar', 'boxcar', 'coach', 'coach']],
   ['train', 'steam', 'rail_north', 1893.02, 1954, 3, 150, 'rail', ['steamloco', 'tender', 'coach', 'coach', 'coach', 'boxcar', 'boxcar']],
   ['train', 'diesel', 'rail_south', 1954, 9999, 4, 170, 'rail', ['diesel', 'diesel', 'wellcar', 'wellcar', 'wellcar', 'wellcar', 'boxcar', 'wellcar', 'wellcar', 'wellcar']],
@@ -304,9 +309,9 @@ const LANDMARKS = [
   } },
   { from: 1855.85, to: 1873, lon: -122.3349, lat: 47.6033, head: 328, draw(out, o) { box(out, o, -4, -4, 4, 4, 0, 3.6, [104, 84, 62]); box(out, o, -5, -5, 5, 5, 3.6, 3.2, [112, 90, 66]); box(out, o, -5.4, -5.4, 5.4, 5.4, 6.8, 0.5, [80, 70, 60]); } },
   // sloop-of-war Decatur at anchor during the Battle of Seattle
-  { from: 1855.76, to: 1856.6, lon: -122.3442, lat: 47.6032, head: 350, ship: true, draw(out, o, t, smoke, year) { MODELS.bark(out, o, 'navy'); if (year > 1856.04 && year < 1856.12) for (const y of [-12, 0, 12]) if (Math.sin(t * 3 + y) > 0.2) smoke.push([7, y, 4, 0.9]); } },
+  { from: 1855.76, to: 1856.6, lon: -122.3408, lat: 47.6030, head: 350, ship: true, hide: 'battle', draw(out, o, t, smoke, year) { MODELS.bark(out, o, 'navy'); if (year > 1856.04 && year < 1856.12) for (const y of [-12, 0, 12]) if (Math.sin(t * 3 + y) > 0.2) smoke.push([7, y, 4, 0.9]); } },
   // the Exact, off Alki
-  { from: 1851.84, to: 1851.93, lon: -122.4165, lat: 47.5825, head: 200, ship: true, draw(out, o) { MODELS.schooner(out, o); } },
+  { from: 1851.84, to: 1851.93, lon: -122.4150, lat: 47.5836, head: 200, ship: true, hide: 'exact', draw(out, o) { MODELS.schooner(out, o, 'bare'); } },
   { from: 1861.84, to: 1908.5, lon: -122.3353, lat: 47.6083, head: 238, draw(out, o) {
     box(out, o, -12, -8, 12, 8, 0, 9, C.white); box(out, o, -12.6, -8.6, 12.6, 8.6, 9, 0.6, [120, 112, 104]); box(out, o, -9, -5, 9, 5, 9.6, 1.6, [110, 104, 98]);
     box(out, o, -5.5, 8, 5.5, 11.5, 0, 0.6, C.white); for (const x of [-4.6, -1.6, 1.6, 4.6]) poly(out, o, ngon(0.45, 6, x, 10.8), 0.6, 7.6, C.white);
@@ -340,6 +345,8 @@ const LANDMARKS = [
 // Alaskan Way Viaduct, 1953-2019 (hand-traced, approximate)
 const VIADUCT = makeRoute([[-122.3369, 47.5900], [-122.3363, 47.5955], [-122.3361, 47.5990], [-122.3366, 47.6015], [-122.3391, 47.6040], [-122.3413, 47.6065], [-122.3427, 47.6083], [-122.3449, 47.6106], [-122.3479, 47.6136]]);
 
+LANDMARKS.push(...bainbridge({ frame, poly, box, ngon, MODELS, kx, KY }));
+
 export function createScene(data, ground) {
   const routes = {};
   for (const k in data.routes) if (data.routes[k]) routes[k] = makeRoute(data.routes[k], false);
@@ -349,20 +356,21 @@ export function createScene(data, ground) {
   const CAR = [[226, 226, 220], [60, 62, 68], [150, 40, 36], [44, 74, 120], [200, 200, 204], [30, 30, 32], [176, 150, 90]];
 
   // prisms + smoke + traffic dots for the given moment
-  function build(year, t, zoom, bounds) {
-    const prisms = [], smoke = [], cars = [];
+  // vig: the story animation playing, if any ({ key, tau }): landmarks it replaces stand aside, others can follow its clock
+  function build(year, t, zoom, bounds, vig) {
+    const prisms = [], smoke = [], cars = [], flames = [], fx = { flames, smoke, vig };
     const roads = traffic.filter((r) => year >= r.from).map((r) => r.route.pts);
     const strips = RUNWAYS.filter((r) => year >= r[0]).map((r) => ({ path: [r[2], r[3]], w: r[1] }));
-    if (zoom < 10.3) return { prisms, smoke, cars, strips, roads };
+    if (zoom < 10.3) return { prisms, smoke, cars, strips, roads, flames };
     const w = bounds.getWest(), e = bounds.getEast(), s = bounds.getSouth(), n = bounds.getNorth(), padX = (e - w) * 0.15 + 0.01, padY = (n - s) * 0.15 + 0.01;
     const vis = (lon, lat) => lon > w - padX && lon < e + padX && lat > s - padY && lat < n + padY;
     const kShip = Math.max(1, Math.min(2.3, 2 ** (14.4 - zoom))), kAir = Math.max(1.8, Math.min(9, 2 ** (15.6 - zoom))), kRail = Math.max(1.4, Math.min(6, 2 ** (15.7 - zoom)));
     const puff = (o, em, speedTrail, idSeed) => {
       if (!em) return;
-      for (const [x, y, z, str] of em) for (let i = 0; i < 7; i++) {
+      for (const [x, y, z, str, dark] of em) for (let i = 0; i < 7; i++) {
         const age = (t * 0.22 + i / 7 + idSeed * 0.137) % 1, back = -age * speedTrail, drift = age * 14 * o.k;
         const lx = x * o.k, ly = y * o.k + back;
-        smoke.push({ p: [o.lon + (lx * o.c + ly * o.s) * o.ikx + drift * 0.6 * o.ikx, o.lat + (-lx * o.s + ly * o.c) / KY + (drift * 0.3) / KY, o.z + (z + age * 26 * str) * o.k], r: (2.2 + age * 9) * str * o.k, a: (1 - age) * 150 });
+        smoke.push({ p: [o.lon + (lx * o.c + ly * o.s) * o.ikx + drift * 0.6 * o.ikx, o.lat + (-lx * o.s + ly * o.c) / KY + (drift * 0.3) / KY, o.z + (z + age * 26 * str) * o.k], r: (2.2 + age * 9) * str * o.k, a: (1 - age) * 150, dark });
       }
     };
     for (const f of fleet) {
@@ -390,9 +398,9 @@ export function createScene(data, ground) {
       }
     }
     for (const L of LANDMARKS) {
-      if (year < L.from || year >= L.to || !vis(L.lon, L.lat)) continue;
+      if (year < L.from || year >= L.to || !vis(L.lon, L.lat) || (L.hide && vig && vig.key === L.hide)) continue;
       const o = frame(L.lon, L.lat, L.head, L.ship ? kShip : 1, L.hill && ground ? ground(L.lon, L.lat, year) : 0), em = [];
-      L.draw(prisms, o, t, em, year); puff(o, em, 0, 5);
+      L.draw(prisms, o, t, em, year, fx); puff(o, em, 0, 5);
     }
     if (year >= 1953.25 && year < 2019.45 && zoom >= 12 && vis(-122.339, 47.604)) {
       for (let d = 0; d < VIADUCT.len - 14; d += 14) {
@@ -413,7 +421,7 @@ export function createScene(data, ground) {
         cars.push({ p: [p.lon + (Math.sin(rad) * off) / kx(p.lat), p.lat + (Math.cos(rad) * off) / KY], c: CAR[h % CAR.length] });
       }
     }
-    return { prisms, smoke, cars, strips, roads };
+    return { prisms, smoke, cars, strips, roads, flames };
   }
   return { build };
 }

@@ -1,9 +1,12 @@
-"""Download raw sources: KC assessor extracts, KC parcel polygons, Overture themes."""
+"""Download raw sources: KC assessor extracts, KC parcel polygons, Overture themes,
+and the Kitsap County parcels and building records that cover Bainbridge Island."""
 import os, sys, json, zipfile, io, concurrent.futures as cf, time
 import requests
 RAW = os.path.join(os.path.dirname(__file__), '..', 'raw')
 os.makedirs(RAW, exist_ok=True)
 BBOX = (-122.55, 47.07, -121.05, 47.79)  # King County
+WEST = (-122.62, 47.55, -122.55, 47.76)  # the strip west of it that holds the rest of Bainbridge Island
+BI = (-122.61, 47.56, -122.47, 47.74)    # Bainbridge Island
 REL = '2026-10-21.0'
 
 def assessor():
@@ -58,5 +61,53 @@ def overture():
         except Exception as e:
             print('overture FAILED', k, str(e)[:400], flush=True)
 
+def overture_west():
+    """Everything in the strip west of BBOX that the first download did not already take, appended to the same files."""
+    import duckdb
+    con = duckdb.connect(); con.execute("INSTALL httpfs; LOAD httpfs; INSTALL spatial; LOAD spatial; SET s3_region='us-west-2';")
+    x0, y0, x1, y1 = WEST
+    w = f"bbox.xmax <= {x1} AND bbox.xmax > {x0} AND bbox.ymin < {y1} AND bbox.ymax > {y0}"
+    jobs = {
+      'buildings': ("theme=buildings/type=building", "id, names.primary AS name, height, num_floors, class, subtype, ST_AsWKB(geometry) AS wkb"),
+      'segments': ("theme=transportation/type=segment", "id, names.primary AS name, subtype, class, subclass, to_json(routes) AS routes, to_json(road_flags) AS flags, to_json(rail_flags) AS rail_flags, ST_AsWKB(geometry) AS wkb"),
+      'water': ("theme=base/type=water", "id, names.primary AS name, subtype, class, ST_AsWKB(geometry) AS wkb"),
+      'land_use': ("theme=base/type=land_use", "id, names.primary AS name, subtype, class, ST_AsWKB(geometry) AS wkb"),
+      'land': ("theme=base/type=land", "id, names.primary AS name, subtype, class, ST_AsWKB(geometry) AS wkb"),
+    }
+    for k, (path, cols) in jobs.items():
+        out = os.path.join(RAW, f'ov_{k}.parquet'); west = os.path.join(RAW, f'ov_{k}_west.parquet')
+        if os.path.exists(west): continue
+        con.execute(f"COPY (SELECT {cols} FROM read_parquet('s3://overturemaps-us-west-2/release/{REL}/{path}/*', hive_partitioning=1) WHERE {w}) TO '{west}' (FORMAT parquet)")
+        con.execute(f"COPY (SELECT * FROM '{out}' UNION ALL SELECT * FROM '{west}' WHERE id NOT IN (SELECT id FROM '{out}')) TO '{out}.tmp' (FORMAT parquet)")
+        os.replace(out + '.tmp', out)
+        print('overture west', k, con.execute(f"SELECT count(*) FROM '{west}'").fetchone(), flush=True)
+
+def kitsap():
+    """Bainbridge Island's parcels, and the county's building table (year built per tax account)."""
+    base = 'https://services6.arcgis.com/qt3UCV9x5kB4CwRA/arcgis/rest/services/'
+    H = {'User-Agent': 'Mozilla/5.0'}
+    def pages(url, params, key):
+        out, off = [], 0
+        while True:
+            for attempt in range(6):
+                try:
+                    j = requests.get(url, params={**params, 'resultOffset': off, 'resultRecordCount': 1000, 'orderByFields': 'OBJECTID'}, headers=H, timeout=180).json()
+                    if key not in j: raise RuntimeError(str(j)[:200])
+                    break
+                except Exception as e:
+                    time.sleep(3 + attempt * 5)
+            else: raise RuntimeError('kitsap download failed at ' + str(off))
+            out += j[key]; off += len(j[key])
+            if not j[key] or not (j.get('exceededTransferLimit') or j.get('properties', {}).get('exceededTransferLimit')): return out
+    out = os.path.join(RAW, 'kitsap_parcels.geojson')
+    if not os.path.exists(out):
+        f = pages(base + 'Tax_Parcel_lot_polygons/FeatureServer/0/query', {'where': '1=1', 'geometry': ','.join(map(str, BI)), 'geometryType': 'esriGeometryEnvelope', 'inSR': 4326,
+            'spatialRel': 'esriSpatialRelIntersects', 'outFields': 'RP_ACCT_ID', 'outSR': 4326, 'f': 'geojson', 'geometryPrecision': 6}, 'features')
+        json.dump({'type': 'FeatureCollection', 'features': f}, open(out, 'w')); print('kitsap parcels', len(f), flush=True)
+    out = os.path.join(RAW, 'kitsap_buildings.json')
+    if not os.path.exists(out):
+        f = pages(base + 'Building_Information/FeatureServer/0/query', {'where': 'YEAR_BUILT > 0', 'outFields': 'RP_ACCT_ID,IMPROV_TYP,YEAR_BUILT,STORIES', 'returnGeometry': 'false', 'f': 'json'}, 'features')
+        json.dump([x['attributes'] for x in f], open(out, 'w')); print('kitsap buildings', len(f), flush=True)
+
 if __name__ == '__main__':
-    {'assessor': assessor, 'parcels': parcels, 'overture': overture}[sys.argv[1]]()
+    {'assessor': assessor, 'parcels': parcels, 'overture': overture, 'overture_west': overture_west, 'kitsap': kitsap}[sys.argv[1]]()

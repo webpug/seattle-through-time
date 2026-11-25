@@ -57,12 +57,19 @@ z = gzip.compress(struct.pack('<I', len(hdr)) + hdr + np.round(elev).astype('<u2
 open(os.path.join(OUT, 'terrain.bin.gz'), 'wb').write(z)
 print('terrain.bin.gz', round(len(z) / 1e3), 'kB')
 
-# The stage: King County, where the building data ends and the clouds begin (plus the same outline pushed out 1 km).
+# The stage: King County and Bainbridge Island, where the building data ends and the clouds begin (plus the same outline pushed out 1 km).
 import shapely
 KX = 111320 * math.cos(math.radians(47.5)); KY = 110950
 cty = shapely.from_geojson(json.dumps(json.load(open(os.path.join(OUT, 'county.geojson')))['features'][0]['geometry']))
 cm = shapely.transform(cty, lambda c: np.column_stack([c[:, 0] * KX, c[:, 1] * KY]))
 cm = max(shapely.get_parts(cm), key=lambda g: g.area)
+# ... and Bainbridge Island across the Sound, in Kitsap County: the city's limits run down the middle of the channels
+# around it, so they are pushed out far enough to keep the cloud off its shores.
+import duckdb
+bi = shapely.from_wkb(bytes(duckdb.connect().execute(f"SELECT wkb FROM '{RAW}/ov_division_area.parquet' WHERE name='Bainbridge Island' AND subtype='locality' AND class='land'").fetchone()[0]))
+bm = shapely.transform(bi, lambda c: np.column_stack([c[:, 0] * KX, c[:, 1] * KY]))
+cm = shapely.union_all([cm, bm.buffer(1500)]).buffer(300).buffer(-300)
+cm = max(shapely.get_parts(cm), key=lambda g: g.area) if shapely.get_type_id(cm) == 6 else cm
 ring = lambda g: [[round(x / KX, 5), round(y / KY, 5)] for x, y in shapely.simplify(shapely.Polygon(g.exterior), 120).exterior.coords]
 json.dump({'inner': ring(cm), 'outer': ring(cm.buffer(1000))}, open(os.path.join(OUT, 'stage.json'), 'w'), separators=(',', ':'))
 print('stage.json', len(ring(cm)), 'points')

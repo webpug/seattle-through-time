@@ -8,7 +8,7 @@ ROOT = os.path.join(os.path.dirname(__file__), '..')
 RAW = os.path.join(ROOT, 'raw'); OUT = os.path.join(ROOT, 'public', 'data')
 os.makedirs(os.path.join(OUT, 's'), exist_ok=True)
 KX = 111320 * math.cos(math.radians(47.5)); KY = 110950
-BBOX = shapely.box(-122.55, 47.07, -121.05, 47.79)
+BBOX = shapely.box(-122.61, 47.07, -121.05, 47.79)
 con = duckdb.connect()
 t0 = time.time()
 def log(*a): print(f'[{time.time()-t0:5.0f}s]', *a, flush=True)
@@ -71,7 +71,7 @@ def ground():
     am = shapely.area(shapely.transform(g, to_m))
     kc = g[(d.subtype.values == 'county') & (d.name.values == 'King County')]
     kcg = kc[0] if len(kc) else BBOX
-    sel = loc & (am > 2.5e6) & shapely.intersects(g, kcg)
+    sel = loc & (am > 2.5e6) & (shapely.intersects(g, kcg) | (d.name.values == 'Bainbridge Island'))
     write_geojson('cities.geojson', g[sel], [{'name': n} for n in d.name.values[sel]], 15)
     write_geojson('county.geojson', np.array([kcg]), [{'name': 'King County'}], 30)
     hoods = []

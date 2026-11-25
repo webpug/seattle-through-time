@@ -1,4 +1,5 @@
-"""Join Overture footprints to King County Assessor year-built via parcel polygons.
+"""Join Overture footprints to King County Assessor year-built via parcel polygons
+(and, for Bainbridge Island, to Kitsap County's building table through its parcels).
 Writes public/data/b/{x}_{y}.bin.gz (z13 tiles), public/data/b/index.json,
 public/data/growth.bin.gz (first-building-year raster) and raw/bldg_pts.npz."""
 import os, json, glob, gzip, math, struct, time, sys
@@ -40,6 +41,22 @@ for f in sorted(glob.glob(os.path.join(RAW, 'parcels', '*.geojson'))):
         gm = ft.get('geometry')
         if not gm: continue
         polys.append(json.dumps(gm)); pins.append(ft['properties'].get('PIN') or '')
+# Bainbridge Island is in Kitsap County: its parcels carry a tax account id, and the county's building table gives
+# each account's improvements with the year built.
+kb = pd.DataFrame(json.load(open(os.path.join(RAW, 'kitsap_buildings.json'))))
+kb = kb[kb.IMPROV_TYP.isin(['DWELLING', 'COMMERCIAL']) & (kb.YEAR_BUILT >= 1850) & (kb.YEAR_BUILT <= 2026)]
+kb['pin'] = 'K' + kb.RP_ACCT_ID.astype(int).astype(str); kb['st'] = pd.to_numeric(kb.STORIES, errors='coerce')
+kg = kb.groupby('pin').agg(yr=('YEAR_BUILT', 'min'), st=('st', 'max'))
+pin_year.update(kg.yr.to_dict()); pin_st.update(kg.st.to_dict())
+pin_year_tall.update(kb.sort_values('st', ascending=False).groupby('pin').YEAR_BUILT.first().to_dict())
+_c = duckdb.connect()
+BI = shapely.from_wkb(bytes(_c.execute(f"SELECT wkb FROM '{RAW}/ov_division_area.parquet' WHERE name='Bainbridge Island' AND subtype='locality' AND class='land'").fetchone()[0]))
+nk = 0
+for ft in json.load(open(os.path.join(RAW, 'kitsap_parcels.geojson')))['features']:
+    gm = ft.get('geometry'); acct = ft['properties'].get('RP_ACCT_ID')
+    if not gm or not acct: continue
+    polys.append(json.dumps(gm)); pins.append('K' + str(int(acct))); nk += 1
+log('kitsap parcels', nk, 'accounts with year', len(kg))
 pg = shapely.from_geojson(polys, on_invalid='ignore')
 ok = ~shapely.is_missing(pg)
 pg = pg[ok]; pins = np.array(pins, dtype=object)[ok]
@@ -78,8 +95,12 @@ first = np.full(len(geom), -1, dtype=np.int64)
 # keep the first parcel hit per building
 _, ui = np.unique(bi, return_index=True)
 first[bi[ui]] = pi[ui]
+# Kitsap parcels count only on the island itself
+isk = np.array([str(p).startswith('K') for p in pins])
+onk = (first >= 0) & isk[np.maximum(first, 0)]
+first[onk & ~shapely.contains(BI, cen)] = -1
 keep = (first >= 0) & ~drop
-log('buildings', len(geom), 'in a KC parcel', int(keep.sum()))
+log('buildings', len(geom), 'in a parcel', int(keep.sum()), 'on Bainbridge', int((onk & keep).sum()))
 geom = geom[keep]; cen = cen[keep]; first = first[keep]
 h = df.height.values[keep].astype(np.float64); fl = df.num_floors.values[keep].astype(np.float64)
 names = df.name.values[keep]
@@ -105,7 +126,7 @@ unk_idx = np.where(~known)[0]
 year[unk_idx[qi]] = kyears[ti]; est[unk_idx[qi]] = True
 # The assessor stamps 1900 on anything built in or before 1900. Spread those back over
 # 1888-1900 by distance from the nearest 19th-century town centre (an estimate, flagged).
-OLD = [(-122.3340,47.6015),(-122.3835,47.6680),(-122.3500,47.6510),(-122.3210,47.5475),(-122.2870,47.5600),(-122.2060,47.4800),
+OLD = [(-122.5170,47.5960),(-122.5210,47.6240),(-122.5330,47.6980),(-122.3340,47.6015),(-122.3835,47.6680),(-122.3500,47.6510),(-122.3210,47.5475),(-122.2870,47.5600),(-122.2060,47.4800),
        (-122.2350,47.3810),(-122.2290,47.3075),(-122.2090,47.6770),(-122.0330,47.5300),(-122.3870,47.5620),(-122.3130,47.6610),(-121.8250,47.5290)]
 is1900 = year == 1900
 dkm = np.min([np.hypot((cx - ox) * KX, (cy - oy) * KY) for ox, oy in OLD], axis=0) / 1000
@@ -182,7 +203,7 @@ json.dump({'z': Z, 'tiles': index}, open(os.path.join(OUT, 'b', 'index.json'), '
 log('tiles', len(index), 'MB', round(tot_bytes / 1e6, 1))
 
 # ---------- growth raster: year of 1st and 4th building per ~120 m cell ----------
-X0, Y0, X1, Y1 = -122.55, 47.07, -121.05, 47.79
+X0, Y0, X1, Y1 = -122.61, 47.07, -121.05, 47.79
 CW = 120 / KX; CH = 120 / KY
 W = int((X1 - X0) / CW) + 1; H = int((Y1 - Y0) / CH) + 1
 ci = ((Y1 - cy) / CH).astype(np.int64) * W + ((cx - X0) / CW).astype(np.int64)

@@ -85,8 +85,12 @@ routes['sr99'] = route(mg, [(-122.3440, 47.6900), (-122.3473, 47.6466), (-122.34
 # hand-drawn water routes (lon, lat). Checked against the water polygons below.
 WATER_ROUTES = {
     'alki': [(-122.4190, 47.5830), (-122.4050, 47.5990), (-122.3700, 47.6060), (-122.3410, 47.6027)],
-    'bainbridge': [(-122.3410, 47.6027), (-122.3600, 47.6050), (-122.4200, 47.6120), (-122.4700, 47.6190), (-122.4900, 47.6212)],
-    'bremerton': [(-122.3410, 47.6020), (-122.3650, 47.6020), (-122.4300, 47.5930), (-122.4900, 47.5750), (-122.5400, 47.5700)],
+    'bainbridge': [(-122.3410, 47.6027), (-122.3600, 47.6050), (-122.4200, 47.6120), (-122.4700, 47.6190), (-122.4900, 47.6212), (-122.4965, 47.6197), (-122.5030, 47.6206), (-122.5088, 47.6223)],
+    'bremerton': [(-122.3410, 47.6020), (-122.3650, 47.6020), (-122.4300, 47.5930), (-122.4900, 47.5750), (-122.5400, 47.5700), (-122.5410, 47.5800), (-122.5460, 47.5885), (-122.5510, 47.5915), (-122.5620, 47.5912), (-122.5800, 47.5860), (-122.5960, 47.5730)],
+    # lumber ships and the steamers to Port Blakely; the mosquito fleet into Port Madison
+    'blakely': [(-122.4400, 47.6250), (-122.4650, 47.6050), (-122.4930, 47.5955), (-122.5050, 47.5953), (-122.5120, 47.5957)],
+    'blakely_seattle': [(-122.3410, 47.6024), (-122.3700, 47.6030), (-122.4300, 47.5990), (-122.4930, 47.5952), (-122.5080, 47.5951)],
+    'madison': [(-122.4300, 47.7400), (-122.4800, 47.7200), (-122.5140, 47.7110), (-122.5290, 47.7075), (-122.5278, 47.7030), (-122.5285, 47.6995), (-122.5325, 47.6980)],
     'sound_south': [(-122.3420, 47.6040), (-122.3800, 47.6100), (-122.4350, 47.6000), (-122.4350, 47.5500), (-122.4150, 47.5000), (-122.4050, 47.4500),
                     (-122.3600, 47.4100), (-122.3550, 47.3700), (-122.4000, 47.3400), (-122.4400, 47.3250)],
     'sound_north': [(-122.3440, 47.6060), (-122.3800, 47.6130), (-122.4400, 47.6250), (-122.4600, 47.6700), (-122.4300, 47.7400), (-122.4200, 47.7850)],
@@ -145,10 +149,13 @@ TIDE = shapely.Polygon([M(*p) for p in [(-122.3372, 47.5990), (-122.3290, 47.598
                                          (-122.3330, 47.5650), (-122.3420, 47.5640), (-122.3600, 47.5650), (-122.3640, 47.5720), (-122.3620, 47.5850), (-122.3530, 47.5905), (-122.3420, 47.5950)]])
 DENNY = M(-122.3420, 47.6140)
 
-roads = con.execute(f"SELECT class, wkb FROM '{RAW}/ov_segments.parquet' WHERE subtype='road' AND class IN ('residential','tertiary','secondary','primary','unclassified','trunk','living_street','motorway','service')").df()
-rgeo = shapely.transform(geoms(roads), to_m); rcls = roads['class'].values
-okr = ~shapely.is_missing(rgeo); rgeo = rgeo[okr]; rcls = rcls[okr]
-rtree = STRtree(rgeo)
+roads = con.execute(f"""SELECT class, wkb, id IN (SELECT id FROM '{RAW}/ov_segments_west.parquet') AS west FROM '{RAW}/ov_segments.parquet'
+    WHERE subtype='road' AND class IN ('residential','tertiary','secondary','primary','unclassified','trunk','living_street','motorway','service')""").df()
+rgeo = shapely.transform(geoms(roads), to_m); rcls = roads['class'].values; rwest = roads['west'].values
+okr = ~shapely.is_missing(rgeo); rgeo = rgeo[okr]; rcls = rcls[okr]; rwest = rwest[okr]
+# Two road sets: the first download's (King County's towns were laid out on these, and stay as they were) and
+# everything, with the strip west of it that holds the rest of Bainbridge Island.
+ROADS0 = (rgeo[~rwest], rcls[~rwest], STRtree(rgeo[~rwest])); ROADS1 = (rgeo, rcls, STRtree(rgeo))
 HALF = {'primary': 9.5, 'secondary': 9.5, 'trunk': 10, 'tertiary': 8, 'residential': 6.5, 'unclassified': 6.5, 'living_street': 5}
 
 b = np.load(os.path.join(RAW, 'bldg_pts.npz'), allow_pickle=True)
@@ -161,7 +168,8 @@ def count_at(curve, n):
     return np.interp(np.log(np.maximum(n, 1)), ns, ys)
 
 cols = {k: [] for k in 'x y w d a h s e t'.split()}
-for name, lon, lat, R, core, curve in CENTRES:
+def town(name, lon, lat, R, core, curve, rng=rng, gone=None, roads=None):
+    rgeo, rcls, rtree = roads or ROADS0
     c0 = M(lon, lat)
     idx = rtree.query(shapely.Point(c0).buffer(R))
     idx = idx[np.isin(rcls[idx], list(HALF))]
@@ -186,7 +194,7 @@ for name, lon, lat, R, core, curve in CENTRES:
                     cx.append(p.x - ty * side * off); cy.append(p.y + tx * side * off); ww.append(w); dd.append(d)
                     ang.append(math.atan2(ty, tx)); typ.append(2 if comm else 1); dist.append(dc)
                 s += w + gap
-    if not cx: print(name, 'no lots'); continue
+    if not cx: print(name, 'no lots'); return
     cx, cy, ww, dd, ang, typ, dist = map(np.array, (cx, cy, ww, dd, ang, typ, dist))
     ca, sa = np.cos(ang), np.sin(ang)
     def rect(scale=1.0):
@@ -223,6 +231,7 @@ for name, lon, lat, R, core, curve in CENTRES:
     repl = np.full(len(sel), 9999.0)
     np.minimum.at(repl, qi[hit], byear[bi[hit]].astype(float))
     end = np.where(repl < 9999, repl, np.clip(start + rng.uniform(25, 72, len(sel)), 1901, 1968))
+    if gone: end = np.minimum(end, rng.uniform(gone[0], gone[1], len(sel)))   # a company town that closed with its mill
     t = typ[sel].copy(); h = np.where(t == 2, rng.uniform(6, 9.5, len(sel)), rng.uniform(4.2, 7, len(sel)))
     early = start < 1863; t[early & (t == 1)] = 0; h[t == 0] = rng.uniform(3, 3.8, int((t == 0).sum()))
     w_ = ww[sel].copy(); d_ = dd[sel].copy()
@@ -249,6 +258,8 @@ for name, lon, lat, R, core, curve in CENTRES:
                                                            1889.75 + rng.uniform(0, 1.6) + fd[k] / 3000, end[k], 3)): cols[key].append(v)
     print(f'{name}: {len(cx)} candidates, {len(sel)} placed, {int(live.sum())} kept, {int(burn.sum())} burn, {n_reb} rebuilt in brick')
 
+for c in CENTRES: town(*c)
+
 # Hooverville, 1931-41: shacks on the old Skinner & Eddy shipyard
 hc = M(-122.3395, 47.5885)
 for _ in range(480):
@@ -256,6 +267,24 @@ for _ in range(480):
     if in_water(np.array([shapely.Point(x, y)]))[0]: continue
     for key, v in zip('x y w d a h s e t'.split(), (x / KX, y / KY, rng.uniform(2.6, 4.5), rng.uniform(3, 5.5), rng.uniform(0, 180), rng.uniform(2, 2.8),
                                                    1931.75 + rng.uniform(0, 3.5), 1941.3 + rng.uniform(0, 0.15), 4)): cols[key].append(v)
+
+# Bainbridge Island: the two mill towns and the village on Eagle Harbor. Port Blakely's company town went with its mill
+# (closed 1922, dismantled 1924); Port Madison emptied after its mill failed in 1892. Their own random stream, so the
+# towns above come out the same as before these were added.
+rng2 = np.random.default_rng(1864)
+town('Port Blakely', -122.5172, 47.5978, 560, 90, [(1864.2, 4), (1870, 30), (1880, 90), (1890, 170), (1905, 210)], rng2, (1922.6, 1927), ROADS1)
+town('Port Madison', -122.5290, 47.6966, 420, 60, [(1854.3, 3), (1860, 25), (1870, 55), (1882, 75)], rng2, (1892.6, 1906), ROADS1)
+town('Winslow', -122.5200, 47.6248, 430, 80, village(1878, 120, 1915), rng2, None, ROADS1)
+# Nagaya and Yama, the Japanese villages on the slope south-west of the Port Blakely log pond, 1883 to about 1925:
+# some fifty small unpainted houses, close together. Scattered, not surveyed.
+for cx0, cy0, n, y0, y1 in [(-122.5197, 47.5947, 14, 1883.0, 1890.0), (-122.5203, 47.5934, 44, 1888.0, 1906.0)]:
+    c0 = M(cx0, cy0); k = 0
+    while k < n:
+        x = c0[0] + rng2.normal(0, 55); y = c0[1] + rng2.normal(0, 45)
+        if in_water(np.array([shapely.Point(x, y).buffer(8)]))[0]: continue
+        k += 1
+        for key, v in zip('x y w d a h s e t'.split(), (x / KX, y / KY, rng2.uniform(4.5, 6.5), rng2.uniform(5.5, 8), rng2.uniform(-15, 15), rng2.uniform(3, 3.8),
+                                                       rng2.uniform(y0, y1), 1922.5 + rng2.uniform(0, 3), 4)): cols[key].append(v)
 
 # ---------------------------------------------------------------- container cranes
 # Seeds along each berth are snapped to the water's edge. Years: Pier 46 and Terminal 5 in 1964 (HistoryLink 10924), Terminal 18 in 1970.

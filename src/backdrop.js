@@ -5,7 +5,7 @@
 import { SimpleMeshLayer } from '@deck.gl/mesh-layers';
 import { BitmapLayer, IconLayer } from '@deck.gl/layers';
 
-export const STAGE = [-122.55, 47.07, -121.05, 47.79]; // the mapped rectangle: west, south, east, north
+export const STAGE = [-122.61, 47.07, -121.05, 47.79]; // the mapped rectangle: west, south, east, north
 const LON0 = -121.8, LAT0 = 47.43;                      // mesh anchor
 const R = 6378137, RAD = Math.PI / 180, C0 = Math.cos(LAT0 * RAD);
 const SQUEEZE = 0.36, EX_IN = 1.4, EX_OUT = 1.9;

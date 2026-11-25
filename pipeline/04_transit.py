@@ -78,7 +78,7 @@ json.dump({'lines': lines, 'stations': st}, open(os.path.join(OUT, 'transit.json
 print('lines', [(l['name'], len(l['segments']), sum(len(s['path']) for s in l['segments'])) for l in lines], 'stations', len(st))
 
 b = np.load(os.path.join(RAW, 'bldg_pts.npz'))
-X0, Y1, SX, SY = -122.55, 47.79, 1.5 / 65535, 0.72 / 65535
+X0, Y1, SX, SY = -122.61, 47.79, 1.56 / 65535, 0.72 / 65535
 o = np.argsort(b['year'], kind='stable'); n = len(o)
 x = np.round((b['x'][o] - X0) / SX).astype(np.uint16); y = np.round((Y1 - b['y'][o]) / SY).astype(np.uint16)
 r = np.clip(np.sqrt(b['area'][o]) * 0.55, 4, 255).astype(np.uint8); hh = np.clip(b['h'][o] / 2, 1, 255).astype(np.uint8)

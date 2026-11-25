@@ -16,6 +16,7 @@ import { createBackdrop, STAGE } from './backdrop.js';
 import * as regrade from './regrade.js';
 import * as fire from './fire.js';
 import { createRequests } from './requests.js';
+import * as vignettes from './vignettes.js';
 
 const Y0 = 1851, Y1 = 2026.99;
 const $ = (id) => document.getElementById(id);
@@ -290,13 +291,13 @@ function decodeDots(buf) {
   const yr = new Uint16Array(buf.slice(o, o + n * 2)); o += n * 2;
   const rad = new Uint8Array(buf, o, n); o += n; const hh = new Uint8Array(buf, o, n);
   const pos = new Float32Array(n * 2), fv = new Float32Array(n), r = new Float32Array(n), col = new Uint8Array(n * 4);
-  const SX = 1.5 / 65535, SY = 0.72 / 65535;
+  const SX = 1.56 / 65535, SY = 0.72 / 65535;
   for (let i = 0; i < n; i++) {
     pos[i * 2] = x[i] * SX; pos[i * 2 + 1] = -y[i] * SY; fv[i] = yr[i]; r[i] = rad[i];
     const c = colourFor(yr[i], hh[i] * 2, (x[i] * 31 + y[i] * 17) >>> 0);
     col[i * 4] = c[0] * 0.86; col[i * 4 + 1] = c[1] * 0.84; col[i * 4 + 2] = c[2] * 0.8; col[i * 4 + 3] = 255;
   }
-  return { origin: [-122.55, 47.79, 0], data: { length: n, attributes: { getPosition: { value: pos, size: 2 }, getRadius: { value: r, size: 1 },
+  return { origin: [-122.61, 47.79, 0], data: { length: n, attributes: { getPosition: { value: pos, size: 2 }, getRadius: { value: r, size: 1 },
     getFillColor: { value: col, size: 4, normalized: true }, getFilterValue: { value: fv, size: 1 } } } };
 }
 
@@ -416,7 +417,9 @@ const hex = (h, a = 255) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4)
 
 // ---------- layers ----------
 let requests = null;
+const vignette = vignettes.create();
 let effect = null; // {kind:'fire', lon, lat, t0}
+let stagedMarks = [];
 let marker = null;
 const OFFS = COORDINATE_SYSTEM.LNGLAT_OFFSETS;
 const MAT = { ambient: 0.42, diffuse: 0.62, shininess: 8, specularColor: [40, 40, 40] };
@@ -434,6 +437,8 @@ function labelLayers(zoom, year) {
   const named = zoom >= 13.6 ? fire.labels(year) : [];
   if (named.length) out.push(new TextLayer({ ...common, id: 'labels-fire', data: named, getSize: 16, getColor: (d) => d.color, getPosition: (d) => [d.lon, d.lat, 22],
     updateTriggers: { getText: named.map((d) => d.name.length).join(), getColor: named.map((d) => d.color[1]).join() } }));
+  if (stagedMarks.length) out.push(new TextLayer({ ...common, id: 'labels-staged', data: stagedMarks, getSize: (d) => d.size, getColor: (d) => d.color, getPosition: (d) => [d.lon, d.lat, 4], getPixelOffset: (d) => [0, d.dy || 0],
+    updateTriggers: { getText: stagedMarks.length, getColor: stagedMarks.map((d) => d.color[3] | 0).join(), getPosition: stagedMarks.length } }));
   if (zoom >= 12.8) {
     const minHa = zoom >= 14.6 ? 2 : zoom >= 13.6 ? 12 : 40;
     out.push(new TextLayer({ ...common, id: 'labels-parks', data: parkLabels.filter((p) => p.ha >= minHa && p.start <= year), getSize: 15, getColor: [216, 244, 200, 255] }));
@@ -510,9 +515,12 @@ function render() {
       material: false, extensions: [filterExt2], filterRange: r2, filterSoftRange: s2 }));
   }
   if (scene) {
-    const tSec = performance.now() / 1000, sc = scene.build(year, tSec, zoom, map.getBounds());
+    const tSec = performance.now() / 1000, vig = vignette.state(tSec), sc = scene.build(year, tSec, zoom, map.getBounds(), vig);
     // the burning of Hooverville follows the shacks as they go
-    const flames = [];
+    const flames = sc.flames, vo = { prisms: sc.prisms, smoke: sc.smoke, flames, dots: [], marks: [] };
+    // a story animation, if one is playing
+    const staged = zoom >= 10.3 ? vignette.build(vig, tSec, vo) : {};
+    $('map').classList.toggle('rain', (staged.rain || 0) > 0.02); if (staged.rain) $('map').style.setProperty('--rain', staged.rain.toFixed(2));
     if (lost && year > 1941.25 && year < 1941.5) for (const b of lost.burning) {
       const dt = b.e - year; if (dt < -0.03 || dt > 0.06) continue;
       for (let j = 0; j < 3; j++) { const f = 0.5 + 0.5 * Math.sin(tSec * (6 + ((b.k + j) % 5)) + b.k + j * 2); flames.push({ p: [b.lon + (((b.k * 7 + j * 3) % 9) - 4) * 2e-5, b.lat + (((b.k * 5 + j * 4) % 9) - 4) * 1.4e-5, 4 + j * 5 + f * 5], r: 5 + f * 6 - j, c: [255, 120 + f * 110 - j * 20, 24, 215] }); }
@@ -527,7 +535,10 @@ function render() {
     if (sc.smoke.length) layers.push(new ScatterplotLayer({ id: 'smoke', data: sc.smoke, getPosition: (d) => d.p, getRadius: (d) => d.r, billboard: true,
       getFillColor: (d) => (d.dark ? [70, 62, 58, d.a] : [236, 232, 226, d.a]), parameters: { depthWriteEnabled: false } }));
     if (flames.length) layers.push(new ScatterplotLayer({ id: 'flames', data: flames, getPosition: (d) => d.p, getRadius: (d) => d.r, getFillColor: (d) => d.c, billboard: true, parameters: { depthWriteEnabled: false } }));
-  }
+    if (vo.dots.length) layers.push(new ScatterplotLayer({ id: 'staged-dots', data: vo.dots, getPosition: (d) => d.p, getRadius: (d) => d.r, radiusMinPixels: 1.2, getFillColor: (d) => d.fill || [0, 0, 0, 0], stroked: true,
+      getLineColor: (d) => d.line || [0, 0, 0, 0], getLineWidth: 1.6, lineWidthUnits: 'pixels', parameters: { depthCompare: 'always' } }));
+    stagedMarks = vo.marks;
+  } else stagedMarks = [];
   layers.push(...hill.fx, ...burn.fx);
   if (transit && zoom >= 10.8) {
     layers.push(new ScatterplotLayer({ id: 'stations', data: transit.stations.filter((s) => s.start <= year && zoom >= 12), getPosition: (d) => [d.lon, d.lat], getRadius: 13, radiusMinPixels: 2.2, radiusMaxPixels: 7,
@@ -565,13 +576,13 @@ function setYear(y, fromSlider) {
   }
   updatePopulation(); render(); writeHash();
 }
-slider.addEventListener('input', () => { story.interrupt(); setYear(Number(slider.value), true); });
+slider.addEventListener('input', () => { story.interrupt(); vignette.stop(); setYear(Number(slider.value), true); });
 let lastT = 0;
 function setPlaying(p) {
   state.playing = p; $('play').textContent = p ? '❚❚' : '▶'; $('play').setAttribute('aria-label', p ? 'Pause' : 'Play');
   if (p) { if (state.year >= Y1 - 0.01) setYear(Y0); lastT = performance.now(); }
 }
-$('play').addEventListener('click', () => { if (story.active) story.exit(); setPlaying(!state.playing); });
+$('play').addEventListener('click', () => { if (story.active) story.exit(); vignette.stop(); setPlaying(!state.playing); });
 $('speed').addEventListener('change', (e) => (state.speed = Number(e.target.value)));
 function frame(t) {
   if (state.playing) {
@@ -596,13 +607,14 @@ function showInfo(ev, storyIdx) {
   info.querySelector('.close').onclick = () => (story.active ? story.exit() : hideInfo());
   info.querySelectorAll('.nav button').forEach((b) => (b.onclick = () => story[b.dataset.a]()));
 }
-function hideInfo() { info.hidden = true; marker = null; effect = null; render(); }
+function hideInfo() { info.hidden = true; marker = null; effect = null; vignette.stop(); render(); }
 function buildTicks() {
   const el = $('event-ticks');
   for (const ev of EVENTS) {
     const i = document.createElement('i');
     i.style.left = `${((ev.year - Y0) / (Y1 - Y0)) * 100}%`; i.title = `${Math.floor(ev.year)} · ${ev.title}`;
-    i.addEventListener('click', () => { story.interrupt(); setPlaying(false); setYear(ev.story?.fire ? fire.F0 : ev.year + 0.02); showInfo(ev); if (ev.story?.fire) setPlaying(true);
+    i.addEventListener('click', () => { story.interrupt(); setPlaying(false); const sc = vignettes.SCENES[ev.story?.scene]; setYear(ev.story?.fire ? fire.F0 : sc ? sc.years[0] : ev.year + 0.02); showInfo(ev); if (ev.story?.fire) setPlaying(true);
+      vignette.start(ev.story?.scene, true);
       if (map.getBounds().contains([ev.lon, ev.lat]) === false || map.getZoom() < 11) map.flyTo({ center: [ev.lon, ev.lat], zoom: Math.max(map.getZoom(), ev.story?.zoom ?? 12.5), duration: 2200 }); });
     el.appendChild(i);
   }
@@ -617,13 +629,16 @@ const story = (() => {
     const s = STORY[idx], c = map.getCenter();
     const dist = Math.hypot((c.lng - s.lon) * 75, (c.lat - s.lat) * 111);
     dur = Math.max(2600, Math.min(7000, 2600 + dist * 220)); yFrom = state.year; t0 = performance.now(); phase = 'fly'; paused = false; effect = null;
-    map.flyTo({ center: [s.lon, s.lat], zoom: s.story.zoom, pitch: s.story.pitch, bearing: s.story.bearing, duration: dur, essential: true });
+    map.flyTo({ center: s.story.at ?? [s.lon, s.lat], zoom: s.story.zoom, pitch: s.story.pitch, bearing: s.story.bearing, duration: dur, essential: true });
     showInfo(s, idx);
+    vignette.start(s.story.scene, false, true);
   }
   function dwell() {
     const s = STORY[idx];
     phase = 'dwell'; t0 = performance.now(); dur = Math.max(9000, s.text.length * 62); bearing0 = s.story.bearing;
     if (s.story.fire) { dur = fire.STORY_SECONDS * 1000; map.easeTo({ center: s.story.to, bearing: bearing0 + 34, duration: dur * 0.9, easing: (x) => x, essential: true }); return; }
+    const sc = vignettes.SCENES[s.story.scene];
+    if (sc) { dur = sc.seconds * 1000; vignette.release(); map.easeTo({ bearing: bearing0 + 14, duration: dur, easing: (x) => x, essential: true }); return; }
     if (s.story.effect === 'shake') { $('map').classList.remove('shake'); void $('map').offsetWidth; $('map').classList.add('shake'); }
     map.easeTo({ bearing: bearing0 + 22, duration: dur, easing: (x) => x, essential: true });
   }
@@ -642,9 +657,10 @@ const story = (() => {
       if (phase === 'off') return false;
       if (paused) { render(); return true; }
       const s = STORY[idx], f = Math.min(1, (t - t0) / dur);
-      const at = s.story.fire ? fire.F0 : s.year + 0.05;
+      const sc = vignettes.SCENES[s.story.scene], at = s.story.fire ? fire.F0 : sc ? sc.years[0] : s.year + 0.05;
       if (phase === 'fly') { setYear(yFrom + (at - yFrom) * ease(f)); if (f >= 1) dwell(); }
       else if (s.story.fire) { setYear(fire.storyYear(f)); if (f >= 1) api.next(); }
+      else if (sc) { setYear(sc.years[0] + (sc.years[1] - sc.years[0]) * f); if (f >= 1) api.next(); }
       else { setYear(Math.min(Y1, s.year + 0.05 + f * 1.2)); if (f >= 1) api.next(); }
       return true;
     },
@@ -665,15 +681,17 @@ document.addEventListener('keydown', (e) => {
 
 // ---------- sources panel ----------
 $('sources').innerHTML = `<h3>About this map</h3>
-<p>Every building in King County, drawn in the year the county assessor says it was built.</p>
+<p>Every building in King County and on Bainbridge Island, drawn in the year the county assessor says it was built.</p>
 <p><b>The Great Fire.</b> The fire of 6 June 1889 lasted about twelve and a half hours, so the timeline slows down for it: the afternoon and night play out over most of a minute, with a clock. The start, the explosions, the Occidental Hotel catching about 6:20, the jump across Yesler Way, the curfew, the end about 3 am and the outline of the burnt district are from the record; the hour the front reached each lot in between is interpolated, and the buildings themselves are the illustrative ones described below. Tents and the brick rebuilding follow.</p>
 <p><b>What is real and what is illustration.</b> Buildings that still stand are real footprints with recorded dates. The buildings that are gone — the wooden town before the 1889 fire, the early villages, Hooverville — are an <i>illustrative reconstruction</i>: plausible lots laid along today’s streets, appearing as the census population grew and disappearing when the fire, the regrades or the building that stands there now replaced them. They are not surveyed footprints. Roof shapes, colours, ships, trains and aircraft are period-typical models, not individual vessels, and they move far faster than life. A few landmarks (Yesler’s mill, the Territorial University, the Denny Hotel, the Kingdome, the Viaduct, the Space Needle, the stadiums, the Spheres, the container cranes) are placed by hand. The twenty tallest towers and the Smith Tower use their real footprints, heights and completion years with stylised massing.</p>
-<p><b>Buildings:</b> footprints and heights from <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps</a> (OpenStreetMap, Microsoft and others), joined to year-built records from the <a href="https://info.kingcounty.gov/assessor/DataDownload/default.aspx" target="_blank" rel="noopener">King County Department of Assessments</a> through county parcel polygons. The assessor records anything from 1900 or earlier as “1900”; those buildings are spread over 1888–1900 by distance from the old town centres, which is an estimate. About 4% of buildings have no record and take the year of their nearest dated neighbour.</p>
+<p><b>Buildings:</b> footprints and heights from <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps</a> (OpenStreetMap, Microsoft and others), joined to year-built records from the <a href="https://info.kingcounty.gov/assessor/DataDownload/default.aspx" target="_blank" rel="noopener">King County Department of Assessments</a> through county parcel polygons; Bainbridge Island uses the <a href="https://www.kitsap.gov/assessor" target="_blank" rel="noopener">Kitsap County Assessor</a>’s parcels and building records, which do keep nineteenth-century years. The King County assessor records anything from 1900 or earlier as “1900”; those buildings are spread over 1888–1900 by distance from the old town centres, which is an estimate. About 4% of buildings have no record and take the year of their nearest dated neighbour.</p>
 <p><b>Streets</b> (OpenStreetMap via Overture) appear when the buildings along them do, which is also an estimate. Freeways use their opening years.</p>
 <p><b>Transit:</b> OpenStreetMap routes with Sound Transit and City of Seattle opening dates. <b>Terrain:</b> Mapzen/AWS terrain tiles. <b>Population:</b> U.S. Census; 2026 from the Washington Office of Financial Management.</p>
 <p><b>Shoreline:</b> today’s water from Overture, with the old shore laid over it until the year each piece changed. Lake Washington before its 1916 lowering is the 1902 U.S. Coast &amp; Geodetic Survey (sheets T-2606 to T-2609, digitised by <a href="https://www.ngs.noaa.gov/NSDE/" target="_blank" rel="noopener">NOAA</a>). Everything else is an <i>estimate</i>: Elliott Bay, the tide flats, Smith Cove and Lake Union are traced along the streets that follow the old beach and bluff, with fill advancing outward between the first and last year of each project; the Duwamish meanders are a sketch of the pre-1913 course; Green Lake’s 1911 lowering is a uniform band.</p>
 <p><b>Denny Hill</b> is drawn as the earth the regrades took away, standing on today’s ground and one and a half times its true height so it reads against the buildings. It is an <i>estimate</i>, not a survey: a smooth surface fitted to the cuts on record (107 feet at 4th and Blanchard, 89 feet east of 5th, 17 feet on 1st Avenue, about 60 feet at Denny Park) and to each regrade’s reported volume. The five regrades run between their recorded start and finish dates (1898–99, 1903–06, 1906–08, 1908–11, 1929–30), but the path each cut took across its blocks, the spite mounds and the machines are illustrative. Figures from <a href="https://www.historylink.org/File/21204" target="_blank" rel="noopener">HistoryLink</a> and the city’s Belltown and Denny Triangle historic surveys.</p>
-<p><b>Beyond the county line</b> the map ends in cloud. The Olympics, the Cascades and Rainier are real elevation data, but staged: pulled in to about a third of their true distance and roughly doubled in height.</p>
+<p><b>Bainbridge Island.</b> The mills at Port Blakely and Port Madison, the Hall Brothers shipyards, the creosote works, the Eagledale dock, Fort Ward’s batteries and antennas, the Battle Point towers, the submarine net and the Agate Pass Bridge are placed by hand from histories and maps, in roughly the right place and at the recorded dates, but their shapes are illustrative. So are the company towns and the villages of Yama and Nagaya. The population figure still counts King County only.</p>
+<p><b>Story animations.</b> The Exact arriving at Alki, the sounding of Elliott Bay, the Battle of Seattle, the 1888 Port Blakely fire and the 30 March 1942 removal at Eagledale are short staged scenes. The events, dates, ships and numbers of people are from the record; the paths, the position of every figure and every shot, and the depths marked on the soundings are invented for illustration.</p>
+<p><b>Beyond King County and Bainbridge Island</b> the map ends in cloud. The Olympics, the Cascades and Rainier are real elevation data, but staged: pulled in to about a third of their true distance and roughly doubled in height.</p>
 <p>Place names before 1853 are anglicised Lushootseed names of Duwamish villages.</p>
 <p>Inspired by Theo Jaffee’s <a href="https://bay.theojaffee.net/" target="_blank" rel="noopener">Bay Area Through Time</a>.</p>`;
 $('sources-btn').addEventListener('click', () => ($('sources').hidden = !$('sources').hidden));
@@ -713,7 +731,7 @@ async function boot() {
   fetchBin('dots.bin.gz').then((b) => { dots = decodeDots(b); render(); }).catch((e) => console.warn('dots', e));
   requests = createRequests({ map, getYear: () => state.year, onChange: () => render(), pause: () => { story.interrupt(); setPlaying(false); } });
   window.__ready = true;
-  window.__app = { map, state, setYear, story };
+  window.__app = { map, state, setYear, story, vignette };
   const q = new URLSearchParams(location.search);
   if (q.has('story')) story.start();
   // warn when WebGL is software-rendered
