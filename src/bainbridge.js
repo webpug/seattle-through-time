@@ -145,6 +145,15 @@ export function bainbridge({ frame, poly, box, ngon, MODELS, kx, KY }) {
       for (const y of [-150, -46, 46, 150]) box(out, o, -4, y - 2.5, 4, y + 2.5, 0, 21, CONCRETE);
       for (const x of [-5.6, 5]) { box(out, o, x, -150, x + 0.6, 150, 12, 9, STEEL); box(out, o, x, -60, x + 0.6, -32, 6, 6, STEEL); box(out, o, x, 32, x + 0.6, 60, 6, 6, STEEL); }
     } },
+    // the footbridge across the gap in the mill pond's jetties, set by crane in November 2019 to close the park's loop trail:
+    // 65 feet of aluminum and fiberglass on concrete abutments, with rock-bag approaches
+    { from: 2019.88, to: 9999, lon: -122.516494, lat: 47.596036, head: 30, draw(out, o) {
+      const RAIL = [104, 70, 54], ROCK = [118, 116, 110];
+      box(out, o, -3, -18, 3, -12.5, 0, 1.4, ROCK); box(out, o, -3, 12.5, 3, 18, 0, 1.4, ROCK);
+      box(out, o, -2.2, -12.5, 2.2, -9.9, 0, 1.8, CONCRETE); box(out, o, -2.2, 9.9, 2.2, 12.5, 0, 1.8, CONCRETE);
+      box(out, o, -1.1, -9.9, 1.1, 9.9, 1.45, 0.35, [158, 156, 150]);
+      for (const x of [-1.3, 1.05]) { box(out, o, x, -9.9, x + 0.25, 9.9, 2.75, 0.18, RAIL); for (let y = -9.9; y <= 9.95; y += 2.475) box(out, o, x, y - 0.12, x + 0.25, y + 0.12, 1.8, 1.1, RAIL); }
+    } },
   ];
   function eagledale(out, o) { box(out, o, -3.5, 0, 3.5, 150, 0, 2.2, DECK); box(out, o, -9, 132, 9, 150, 0, 2.2, DECK); for (const x of [-9, 9]) box(out, o, x - 0.6, 150, x + 0.6, 168, 0, 5, [86, 70, 56]); shed(out, o, -9, 118, -4, 130, 3.4); }
   function fx_dark(smoke, o, t, x, y, z) { smoke.push([x, y, z, 1.2, true]); }
