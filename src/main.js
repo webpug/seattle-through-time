@@ -8,7 +8,7 @@ import './style.css';
 import { MapboxOverlay } from '@deck.gl/mapbox';
 import { COORDINATE_SYSTEM, LightingEffect, AmbientLight, DirectionalLight } from '@deck.gl/core';
 import { SolidPolygonLayer, PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
-import { DataFilterExtension } from '@deck.gl/extensions';
+import { DataFilterExtension, PathStyleExtension } from '@deck.gl/extensions';
 import { POP, PLACES, EVENTS, STORY, PARK_YEARS } from './content.js';
 import { createScene, buildLost, hipRoof, kx, KY } from './scene.js';
 import { buildStatic } from './landmarks.js';
@@ -23,6 +23,7 @@ const $ = (id) => document.getElementById(id);
 const DATA = `${import.meta.env.BASE_URL}data/`;
 const state = { year: Y0, playing: false, speed: 6 };
 const filterExt = new DataFilterExtension({ filterSize: 1 });
+const dashExt = new PathStyleExtension({ dash: true });
 const filterExt2 = new DataFilterExtension({ filterSize: 2 });
 
 // ---------- loading helpers ----------
@@ -480,7 +481,13 @@ function render() {
   }
   if (transit) {
     const segs = [];
-    for (const l of transit.lines) for (const s of l.segments) if (s.start <= year && year < s.end) segs.push({ path: s.path, color: hex(l.color), kind: l.kind });
+    const works = [];   // lines under construction: dashed and faint until they open
+    for (const l of transit.lines) for (const s of l.segments) {
+      if (s.start <= year && year < s.end) segs.push({ path: s.path, color: hex(l.color), kind: l.kind });
+      else if (s.built <= year && year < s.start) works.push({ path: s.path, color: hex(l.color, 210) });
+    }
+    if (works.length) layers.push(new PathLayer({ id: 'transit-works', data: works, getPath: (d) => d.path, getColor: (d) => d.color, getWidth: 14, widthUnits: 'meters', widthMinPixels: 3,
+      getDashArray: [2, 1.6], dashJustified: true, extensions: [dashExt], parameters: { depthCompare: 'always' } }));
     layers.push(new PathLayer({ id: 'transit', data: segs, getPath: (d) => d.path, getColor: (d) => d.color, getWidth: (d) => (d.kind === 'sounder' ? 9 : d.kind === 'streetcar' ? 6 : 14), widthUnits: 'meters',
       widthMinPixels: 1.5, capRounded: true, jointRounded: true, parameters: { depthCompare: 'always' } }));
   }

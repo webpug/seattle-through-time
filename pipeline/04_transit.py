@@ -29,8 +29,8 @@ def y1(lon, lat):  # 1 Line opening by position
     if lat > 47.4228: return 2016.73
     return 2025.93
 def y2(lon, lat):  # 2 Line: only the part east of International District
-    if lat > 47.6000 and lon < -122.30: return None      # shared with the 1 Line
-    if lon < -122.1915: return 2026.24                    # across Lake Washington
+    if lat > 47.6000 and lon < -122.25: return None      # shared with the 1 Line (downtown Seattle to Lynnwood)
+    if lat < 47.5835 or lon < -122.2000: return 2026.24  # across Lake Washington, south and west of South Bellevue
     if lat > 47.6450 and lon > -122.1400: return 2025.36  # Downtown Redmond extension
     return 2024.32
 LINES = [
@@ -41,6 +41,9 @@ LINES = [
   (3494093, 'Sounder S Line', 'sounder', '6C7A89', lambda x, y: 2000.72),
   (3207386, 'Sounder N Line', 'sounder', '6C7A89', lambda x, y: 2003.97),
 ]
+# Construction starts (Sound Transit): East Link groundbreaking at the Bellevue tunnel 22 Apr 2016; the I-90 center
+# roadway closed for track work 3 Jun 2017; the Downtown Redmond extension broke ground 23 Oct 2019.
+BUILT = {('2 Line', 2024.32): 2016.31, ('2 Line', 2026.24): 2017.42, ('2 Line', 2025.36): 2019.81}
 lines = []
 for rid, name, kind, color, fy in LINES:
     pts = stitch(rel[rid]); seg = []; cur = None
@@ -55,6 +58,9 @@ for rid, name, kind, color, fy in LINES:
             cur = {'start': y, 'end': 9999, 'path': [prev] if prev else []}
         cur['path'].append([round(p[0], 6), round(p[1], 6)])
     if cur and len(cur['path']) > 1: seg.append(cur)
+    for s in seg:  # years under construction, shown before opening
+        b = BUILT.get((name, s['start']))
+        if b: s['built'] = b
     lines.append({'name': name, 'kind': kind, 'color': color, 'segments': seg})
 # hand-drawn historic line: the George Benson Waterfront Streetcar (1982-2005)
 lines.append({'name': 'Waterfront Streetcar', 'kind': 'streetcar', 'color': '4E7F4E', 'segments': [{'start': 1982.41, 'end': 2005.88, 'path': [
@@ -69,7 +75,7 @@ for n in nodes:
     if sounder: y, kind = (2000.72 if nm != 'Edmonds' else 2003.97), 'sounder'
     elif nm in ('Seattle Center', 'Westlake Center'): y, kind = 1962.23, 'monorail'
     elif any(k in nm for k in ('&', 'Lake Union Park', 'Occidental', 'Westlake Hub')): y, kind = (2007.95 if lat > 47.611 else 2016.06), 'streetcar'
-    elif lon > -122.30 and lat > 47.58 or nm in ('Judkins Park',): y, kind = (y2(lon, lat) or 2026.24), 'link'
+    elif lon > -122.25 and lat > 47.58 or nm in ('Judkins Park',): y, kind = (y2(lon, lat) or 2026.24), 'link'
     else: y, kind = y1(lon, lat), 'link'
     if nm == 'Pinehurst': y = 2026.5
     if nm == 'Tukwila' : y = 2001.2
