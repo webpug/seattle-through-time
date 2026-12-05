@@ -66,9 +66,8 @@ export function bainbridge({ frame, poly, box, ngon, MODELS, kx, KY }) {
       const c = Math.cos(d) * 5.5, s = Math.sin(d) * 5.5;
       poly(out, o, [[x - c - s * 0.12, y - s + c * 0.12], [x + c - s * 0.12, y + s + c * 0.12], [x + c + s * 0.12, y + s - c * 0.12], [x - c + s * 0.12, y - s - c * 0.12]], 0, 0.7, LOG);
     }
-    if (gone) { // what is left: the pilings, and the concrete powerhouse that still stands in the park
+    if (gone) { // what is left: the pilings
       if (year < 1960) for (let i = 0; i < 26; i++) box(out, o, -20 + (i % 2) * 40 - 0.5, 30 + i * 11, -20 + (i % 2) * 40 + 0.5, 31 + i * 11, 0, 1.4, CHAR);
-      box(out, o, 28, -22, 40, -4, 0, 7, CONCRETE);
       return;
     }
     // wharf, and lumber stacked on it
